@@ -67,6 +67,24 @@ class Sessions:
                 at TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS tasks_due ON tasks(state,next_run_at);
+            CREATE TABLE IF NOT EXISTS risk_policies (
+                session_id TEXT NOT NULL REFERENCES sessions(id), identity TEXT NOT NULL,
+                revision INTEGER NOT NULL, policy TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(session_id,identity,revision)
+            );
+            CREATE TABLE IF NOT EXISTS risk_states (
+                session_id TEXT NOT NULL REFERENCES sessions(id), identity TEXT NOT NULL,
+                revision INTEGER NOT NULL, rule TEXT NOT NULL, status TEXT NOT NULL,
+                observed_at TEXT NOT NULL, evaluated_at TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL, detail TEXT NOT NULL,
+                PRIMARY KEY(session_id,identity,revision,rule)
+            );
+            CREATE TABLE IF NOT EXISTS risk_alerts (
+                id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
+                identity TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL,
+                rule TEXT NOT NULL, previous_status TEXT, status TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL, report_id TEXT NOT NULL
+            );
         """)
 
     def close(self):

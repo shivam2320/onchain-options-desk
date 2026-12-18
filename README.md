@@ -76,6 +76,8 @@ Use `--db` to choose another database.
 | `protocol_capabilities` / `discover_accounts` | Inspect adapter support and discover wallet account IDs |
 | `portfolio_list` / `portfolio_summary` | Read imported account snapshots and grouped exposure |
 | `reconciliation_report` | Inspect saved activity evidence, coverage gaps, and snapshot residuals |
+| `risk_check` / `risk_alerts` | Evaluate operator-owned limits and inspect recorded risk alerts |
+| `order_impact` | Inspect hypothetical order quantity scenarios alongside known pending orders |
 | `option_price` | Theoretical European premium and Greeks |
 | `expiry_payoff` | Multi-leg expiry scenarios with decimal accounting |
 | `list_instruments` | Discover Derive ETH, BTC, or HYPE option contracts |
@@ -188,6 +190,34 @@ fetch bounded trade, funding, transfer, deposit/withdrawal, interest, and option
 settlement history. The report distinguishes confirmed quantity changes from
 uncertain evidence and partial cash reconciliation.
 See [activity reconciliation](docs/reconciliation.md) for usage and limits.
+
+## Account risk monitoring
+
+Configure a policy for a saved portfolio snapshot, then evaluate it:
+
+```sh
+python3 -m options_harness agent risk --session SESSION_ID configure SNAPSHOT_ID examples/risk-policy.json
+python3 -m options_harness agent risk --session SESSION_ID check SNAPSHOT_ID
+python3 -m options_harness agent risk --session SESSION_ID watch SNAPSHOT_ID --cycles 12 --interval 60
+```
+
+Edit the example thresholds before adopting them. Checks cover freshness,
+venue net margin, liquidation, collateral debt, instrument quantities, and
+supported Greek limits. The watcher follows newer **saved** snapshots; it does
+not refresh live account data. Alerts persist on status transitions.
+
+Unknown venue Greek conventions stay unknown. Monitoring does not authorize
+trading. See [policy units and alert behavior](docs/risk-monitoring.md).
+
+To inspect a hypothetical order without submitting it:
+
+```sh
+python3 -m options_harness agent risk --session SESSION_ID impact SNAPSHOT_ID examples/hypothetical-orders.json
+```
+
+Order-aware policy limits use `max_abs_position_with_orders`. Buy-only and
+sell-only fills are checked independently; opposing orders cannot hide risk by
+netting to zero. See [scenario assumptions and coverage](docs/order-impact.md).
 
 ## Runtime behavior
 

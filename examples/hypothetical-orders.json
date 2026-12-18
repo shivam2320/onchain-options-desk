@@ -1,0 +1,4 @@
+[
+  {"instrument": "ETH-PERP", "side": "buy", "quantity": "0.5"},
+  {"instrument": "ETH-PERP", "side": "sell", "quantity": "0.2"}
+]

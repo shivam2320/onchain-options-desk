@@ -1,0 +1,20 @@
+{
+  "max_age_seconds": 300,
+  "min_initial_margin": "0",
+  "min_maintenance_margin": "0",
+  "max_open_orders": 25,
+  "max_abs_position": {
+    "ETH-PERP": "2"
+  },
+  "max_abs_position_with_orders": {
+    "ETH-PERP": "3"
+  },
+  "max_abs_greeks": [
+    {
+      "underlying": "ETH",
+      "currency": "USDC",
+      "greek": "delta",
+      "limit": "2"
+    }
+  ]
+}

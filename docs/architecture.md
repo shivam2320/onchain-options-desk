@@ -39,6 +39,7 @@ Workers use the same runtime rather than maintaining a second agent loop.
 | Domain tools | Partial | Pricing, payoff, and public Derive reads exist; volatility surfaces and portfolio-wide analytics remain |
 | Protocol capabilities | Partial | Versioned read interface, public Derive tools, and operator authenticated sync exist; execution and margin admission remain |
 | Portfolio state | Partial | Authenticated snapshots, history evidence and conservative residual comparisons exist; complete cash and order lifecycle reconciliation remain |
+| Account risk monitoring | Partial | Operator policies, freshness/margin/quantity checks, pending-order fill scenarios and alerts exist; venue Greek normalization, price/volatility stress and complete order coverage remain |
 | Execution coordinator | Planned | Route single orders and atomic packages, persist intent IDs, reconcile ambiguous outcomes |
 | Signing and margin | Planned | Scoped signer boundary and venue-aware admission independent of agent reasoning |
 | Settlement/accounting | Planned | Distinguish fills, chain settlement, option expiry, and final cash flows |
@@ -94,7 +95,8 @@ search/catalog by default and explicitly marked when retrieved by key.
 
 ## Next implementation slice
 
-Extend the conservative activity comparison into cash-accounting and order-lifecycle
-reconciliation. Normalize settlement currencies and venue Greek conventions before
-account-wide risk and execution admission. The user verified a live account snapshot;
-live history retrieval remains to be verified with a separate wallet approval.
+Extend conservative account monitoring with verified venue Greek conventions,
+price/volatility stress and complete order/conditional-order coverage. Cash-accounting and order-lifecycle
+reconciliation also remain prerequisites for execution admission. The user verified
+live snapshot and empty-interval history retrieval; activity-bearing paths currently
+have synthetic-fixture coverage.

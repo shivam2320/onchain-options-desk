@@ -7,6 +7,8 @@ from ..derive import Derive
 from ..protocols import DeriveProtocol, Protocols
 from ..portfolio import Portfolios
 from ..reconciliation import Reconciliation
+from ..risk import Risk
+from ..order_risk import OrderRisk
 
 
 DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
@@ -41,6 +43,27 @@ def build_registry(skills, market=None, protocols=None):
         "coverage, uncertain events and residuals; numerical agreement is not complete reconciliation.",
         object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
         lambda a, c: Reconciliation(c["sessions"]).read(c["session_id"], a["artifact_id"]))
+    add("risk_check", "Evaluate the latest saved snapshot of this account against its operator-configured "
+        "policy. Records alert transitions; never refreshes account data or grants trading permission.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: Risk(c["sessions"]).check(c["session_id"], a["artifact_id"], latest=True))
+    add("risk_alerts", "Read last-evaluated risk alerts for this account. Use risk_check to update freshness.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: Risk(c["sessions"]).alerts(c["session_id"], a["artifact_id"]))
+    proposal = object_schema({
+        "instrument": {"type": "string", "minLength": 1, "maxLength": 100},
+        "side": {"type": "string", "enum": ["buy", "sell"]},
+        "quantity": {"type": "string", "minLength": 1, "maxLength": 64,
+                     "description": "Positive finite decimal quantity in native instrument units."},
+    }, ["instrument", "side", "quantity"])
+    add("order_impact", "Calculate hypothetical quantity impact alongside known pending orders on an exact "
+        "saved snapshot. Shows buy-only, sell-only and both-fill scenarios. Never submits orders or determines "
+        "affordability, margin, tradability or trading permission. Proposals add to existing orders.",
+        object_schema({
+            "artifact_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "orders": {"type": "array", "items": proposal, "minItems": 1, "maxItems": 50},
+        }, ["artifact_id", "orders"]),
+        lambda a, c: OrderRisk(c["sessions"]).impact(c["session_id"], a["artifact_id"], a["orders"]))
     add("load_skill", "Load the workflow for an available skill by exact name.",
         object_schema({"name": {"type": "string", "enum": list(skills.items)}}, ["name"]),
         lambda args, ctx: skills.load(args["name"]))

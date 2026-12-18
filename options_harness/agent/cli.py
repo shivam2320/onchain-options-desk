@@ -81,6 +81,22 @@ def configure(parser):
     connect.add_argument("--session", help="Save evidence in an existing session; otherwise create one")
     connect.add_argument("--db", default="data/agent.sqlite")
     connect.add_argument("--no-open", action="store_true", help="Print the browser URL without opening it")
+    risk = commands.add_parser("risk", help="Configure account monitoring and inspect recorded alerts")
+    risk.add_argument("--db", default="data/agent.sqlite")
+    risk.add_argument("--session", required=True)
+    actions = risk.add_subparsers(dest="risk_action", required=True)
+    config = actions.add_parser("configure")
+    config.add_argument("artifact_id", help="Portfolio snapshot identifying the account to monitor")
+    config.add_argument("policy", help="JSON policy file")
+    for name in ("check", "alerts"):
+        actions.add_parser(name).add_argument("artifact_id")
+    impact = actions.add_parser("impact", help="Inspect hypothetical order quantity scenarios without execution")
+    impact.add_argument("artifact_id")
+    impact.add_argument("orders", help="JSON file containing an array of hypothetical orders")
+    watch = actions.add_parser("watch", help="Recheck the latest saved snapshot; never logs in or fetches live data")
+    watch.add_argument("artifact_id")
+    watch.add_argument("--cycles", type=int, default=1)
+    watch.add_argument("--interval", type=int, default=60)
     for p in (ask, demo, listing, show):
         p.add_argument("--db", default="data/agent.sqlite")
 
@@ -109,7 +125,7 @@ def run(args):
         model, limits = DemoModel(), Limits()
     sessions = Sessions(args.db)
     try:
-        if args.agent_command in ("task", "worker", "memory", "portfolio"):
+        if args.agent_command in ("task", "worker", "memory", "portfolio", "risk"):
             return control(args, sessions, registry, skills)
         if args.agent_command == "sessions":
             print(json.dumps(sessions.list(), indent=2))
@@ -140,7 +156,41 @@ def run(args):
 def control(args, sessions, registry, skills):
     from .memory import Memory
     from .tasks import Tasks, Worker
-    if args.agent_command == "portfolio":
+    if args.agent_command == "risk":
+        from pathlib import Path
+        from ..risk import Risk
+        service = Risk(sessions)
+        if args.risk_action == "impact":
+            from ..order_risk import OrderRisk
+            path = Path(args.orders)
+            if path.stat().st_size > 100000:
+                raise ValueError("Hypothetical order file exceeds 100 KB")
+            with sessions.lock():
+                result = OrderRisk(sessions).impact(args.session, args.artifact_id, json.loads(path.read_text()))
+        elif args.risk_action == "configure":
+            path = Path(args.policy)
+            if path.stat().st_size > 100000:
+                raise ValueError("Risk policy exceeds 100 KB")
+            result = service.configure(args.session, args.artifact_id, json.loads(path.read_text()))
+        elif args.risk_action == "watch":
+            if not 1 <= args.cycles <= 1000 or not 1 <= args.interval <= 3600:
+                raise ValueError("Watch requires 1–1000 cycles and a 1–3600 second interval")
+            from .sessions import RunBusy
+            try:
+                for index in range(args.cycles):
+                    try:
+                        result = service.check(args.session, args.artifact_id, latest=True)
+                        print(json.dumps(result, indent=2), flush=True)
+                    except RunBusy:
+                        print(json.dumps({"status": "busy", "note": "No risk check completed this cycle."}), flush=True)
+                    if index + 1 < args.cycles:
+                        time.sleep(args.interval)
+            except KeyboardInterrupt:
+                return 130
+            return 0
+        else:
+            result = getattr(service, args.risk_action)(args.session, args.artifact_id)
+    elif args.agent_command == "portfolio":
         from pathlib import Path
         from ..portfolio import Portfolios
         portfolios = Portfolios(sessions)
