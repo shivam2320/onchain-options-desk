@@ -71,6 +71,8 @@ Use `--db` to choose another database.
 | `artifact_read` | Inspect full evidence from a previous tool result in the session |
 | `memory_search` / `memory_get` / `memory_put` | Retrieve and retain revisioned session notes |
 | `task_status` | Inspect background work belonging to the session |
+| `protocol_capabilities` / `discover_accounts` | Inspect adapter support and discover wallet account IDs |
+| `portfolio_list` / `portfolio_summary` | Read imported account snapshots and grouped exposure |
 | `option_price` | Theoretical European premium and Greeks |
 | `expiry_payoff` | Multi-leg expiry scenarios with decimal accounting |
 | `list_instruments` | Discover Derive ETH, BTC, or HYPE option contracts |
@@ -147,6 +149,23 @@ Notes are context, not verified facts or permission overrides.
 For task/memory commands, put `--db PATH` before the subcommand:
 `agent task --db data/other.sqlite list`.
 
+## Protocols and portfolios
+
+Market tools now use a versioned protocol adapter. Derive supports public
+instrument/ticker reads and wallet account-ID discovery; authenticated holdings
+are not connected yet.
+
+The read-only portfolio service accepts operator-imported option-account snapshots:
+
+```sh
+python3 -m options_harness agent portfolio --session SESSION_ID import examples/portfolio.json
+python3 -m options_harness agent portfolio --session SESSION_ID summary ARTIFACT_ID
+```
+
+It groups valuation by currency and Greeks by underlying, preserves unknown
+values, and flags stale data or expired positions. The example is hypothetical
+and will normally be stale. See [snapshot conventions and limitations](docs/portfolios.md).
+
 ## Runtime behavior
 
 - Default limits: 8 model requests, 16 requested tool calls, 48,000 context
@@ -189,5 +208,5 @@ integration, RFQ, automatic settlement, streaming UI,
 and Nautilus integration are not implemented yet.
 
 The component map, current status, and remaining build sequence are in
-[the architecture roadmap](docs/architecture.md). Next is a protocol-capability
-interface and read-only portfolio service.
+[the architecture roadmap](docs/architecture.md). Next is authenticated account
+synchronization and reconciliation against the normalized portfolio model.

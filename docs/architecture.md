@@ -37,8 +37,8 @@ Workers use the same runtime rather than maintaining a second agent loop.
 | Context management | Partial | Whole-turn pruning and memory retrieval exist; evidence-aware compaction and token accounting remain |
 | Provider integration | Partial | Chat Completions adapter exists; real-model behavioral evaluations and other provider adapters remain |
 | Domain tools | Partial | Pricing, payoff, and public Derive reads exist; volatility surfaces and portfolio-wide analytics remain |
-| Protocol capabilities | Next | Versioned adapters expose supported instruments, quoting, margin, and execution semantics |
-| Portfolio state | Planned | Reconcile balances, positions, open orders, risk universes, Greeks, and cash flows from venue evidence |
+| Protocol capabilities | Partial | Versioned read interface and Derive capability discovery exist; authenticated reads, margin, and execution semantics remain |
+| Portfolio state | Partial | Imported option snapshots, per-currency valuation, and grouped Greeks exist; live account sync and reconciliation remain |
 | Execution coordinator | Planned | Route single orders and atomic packages, persist intent IDs, reconcile ambiguous outcomes |
 | Signing and margin | Planned | Scoped signer boundary and venue-aware admission independent of agent reasoning |
 | Settlement/accounting | Planned | Distinguish fills, chain settlement, option expiry, and final cash flows |
@@ -94,6 +94,7 @@ search/catalog by default and explicitly marked when retrieved by key.
 
 ## Next implementation slice
 
-Build a versioned protocol-capability interface and read-only portfolio service.
-That provides a common account model for later monitoring, risk, and execution,
-without coupling the core harness to a specific trading strategy.
+Connect authenticated read-only account synchronization to the versioned protocol
+interface and normalized portfolio service. Reconcile venue balances, positions,
+and open orders; extend the schema for mixed option/perpetual accounts before
+building account-wide risk and execution admission.

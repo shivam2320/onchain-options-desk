@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "protocol": "hypothetical",
+  "account": "example-account",
+  "observed_at": "2026-12-18T12:00:00+00:00",
+  "complete": true,
+  "balances": [{"currency": "USDC", "total": "10000"}],
+  "positions": [
+    {
+      "instrument": "ETH-20270115-3000-C",
+      "underlying": "ETH",
+      "currency": "USDC",
+      "kind": "C",
+      "expiry": "2027-01-15T08:00:00+00:00",
+      "strike": "3000",
+      "quantity": "2",
+      "multiplier": "1",
+      "mark": "100",
+      "priced_at": "2026-12-18T12:00:00+00:00",
+      "delta": "0.5",
+      "gamma": "0.001",
+      "vega": "3.4",
+      "theta": "-2"
+    }
+  ],
+  "open_orders": []
+}

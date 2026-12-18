@@ -65,6 +65,13 @@ def configure(parser):
     put.add_argument("--expires-at")
     for action in ("get", "delete", "history"):
         actions.add_parser(action).add_argument("key")
+    portfolio = commands.add_parser("portfolio", help="Import and inspect read-only account snapshots")
+    portfolio.add_argument("--db", default="data/agent.sqlite")
+    portfolio.add_argument("--session", required=True)
+    actions = portfolio.add_subparsers(dest="portfolio_action", required=True)
+    actions.add_parser("import").add_argument("path")
+    actions.add_parser("list")
+    actions.add_parser("summary").add_argument("artifact_id")
     for p in (ask, demo, listing, show):
         p.add_argument("--db", default="data/agent.sqlite")
 
@@ -90,7 +97,7 @@ def run(args):
         model, limits = DemoModel(), Limits()
     sessions = Sessions(args.db)
     try:
-        if args.agent_command in ("task", "worker", "memory"):
+        if args.agent_command in ("task", "worker", "memory", "portfolio"):
             return control(args, sessions, registry, skills)
         if args.agent_command == "sessions":
             print(json.dumps(sessions.list(), indent=2))
@@ -121,7 +128,21 @@ def run(args):
 def control(args, sessions, registry, skills):
     from .memory import Memory
     from .tasks import Tasks, Worker
-    if args.agent_command == "memory":
+    if args.agent_command == "portfolio":
+        from pathlib import Path
+        from ..portfolio import Portfolios
+        portfolios = Portfolios(sessions)
+        if args.portfolio_action == "import":
+            path = Path(args.path)
+            if path.stat().st_size > 2_000_000:
+                raise ValueError("Portfolio import exceeds 2 MB")
+            with sessions.lock():
+                result = portfolios.import_snapshot(args.session, json.loads(path.read_text()))
+        elif args.portfolio_action == "list":
+            result = portfolios.list(args.session)
+        else:
+            result = portfolios.summary(args.session, args.artifact_id)
+    elif args.agent_command == "memory":
         memory = Memory(sessions)
         with sessions.lock():
             if args.memory_action == "put":

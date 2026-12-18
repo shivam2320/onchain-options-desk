@@ -3,7 +3,9 @@
 from .analytics import expiry_payoff, option_price
 from .memory import Memory, KINDS
 from .tools import Registry, Tool, object_schema
-from ..derive import Derive, iso
+from ..derive import Derive
+from ..protocols import DeriveProtocol, Protocols
+from ..portfolio import Portfolios
 
 
 DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
@@ -11,13 +13,28 @@ DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
 KIND = {"type": "string", "enum": ["C", "P"]}
 
 
-def build_registry(skills, market=None):
+def build_registry(skills, market=None, protocols=None):
     market = market or Derive()
+    protocols = protocols or Protocols([DeriveProtocol(market)])
     registry = Registry()
 
     def add(name, description, parameters, handler, permission="read"):
         registry.register(Tool(name, description, parameters, permission, handler))
 
+    protocol_name = {"type": "string", "enum": list(protocols.adapters),
+                     "description": "Connected protocol name; defaults to derive."}
+    add("protocol_capabilities", "Discover connected protocol interfaces and implemented capabilities.",
+        object_schema(), lambda a, c: protocols.catalog())
+    add("discover_accounts", "Discover account IDs for a supplied wallet; this does not read holdings.",
+        object_schema({"wallet": {"type": "string", "minLength": 42, "maxLength": 42},
+                       "protocol": protocol_name}, ["wallet"]),
+        lambda a, c: protocols.get(a.get("protocol", "derive")).accounts(a["wallet"]))
+    add("portfolio_list", "List operator-imported account snapshots in this session, newest imports first.",
+        object_schema(), lambda a, c: Portfolios(c["sessions"]).list(c["session_id"]))
+    add("portfolio_summary", "Summarize an imported option portfolio by currency and underlying. "
+        "Flags stale/missing pricing. No live account sync, margin, or open-order exposure calculation.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: Portfolios(c["sessions"]).summary(c["session_id"], a["artifact_id"]))
     add("load_skill", "Load the workflow for an available skill by exact name.",
         object_schema({"name": {"type": "string", "enum": list(skills.items)}}, ["name"]),
         lambda args, ctx: skills.load(args["name"]))
@@ -87,27 +104,16 @@ def build_registry(skills, market=None):
     add("list_instruments", "Discover Derive option instruments, including active flags and expiry. "
         "Non-expired does not necessarily mean active. Paginated public read.",
         object_schema({
+            "protocol": protocol_name,
             "currency": {"type": "string", "enum": ["ETH", "BTC", "HYPE"]},
             "page": {"type": "integer", "minimum": 1, "maximum": 100},
         }, ["currency"]),
-        lambda a, c: {"source": "derive-v3", "result": market.read("public/get_all_instruments", {
-            "currency": a["currency"], "expired": False, "instrument_type": "option",
-            "page": a.get("page", 1), "page_size": 25,
-        })})
-
-    def ticker(args, context):
-        t = market.read("public/get_ticker", args)
-        return {
-            "source": "derive-v3", "instrument": args["instrument_name"],
-            "observed_at": iso(int(t["t"]) / 1000),
-            "bid": t["b"], "bid_size": t["B"], "ask": t["a"], "ask_size": t["A"],
-            "mark": t["M"], "index": t["I"], "option_pricing": t.get("option_pricing"),
-            "note": "Zero price or size means that side is unavailable. "
-                    "option_pricing: i=IV, d=delta, g=gamma, v=vega, t=theta, f=forward.",
-        }
+        lambda a, c: protocols.get(a.get("protocol", "derive")).instruments(a["currency"], a.get("page", 1)))
     add("get_ticker", "Read one exact Derive instrument ticker; discover its name first.",
-        object_schema({"instrument_name": {"type": "string", "minLength": 1, "maxLength": 100}},
-                      ["instrument_name"]), ticker)
+        object_schema({"instrument_name": {"type": "string", "minLength": 1, "maxLength": 100},
+                       "protocol": protocol_name},
+                      ["instrument_name"]),
+        lambda a, c: protocols.get(a.get("protocol", "derive")).ticker(a["instrument_name"]))
 
     def paper_example(args, context):
         from ..demo import snapshots
