@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "options-harness"
+version = "0.2.0"
+description = "An extensible agent harness for onchain options"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+options-harness = "options_harness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["options_harness*"]
+
+[tool.setuptools.package-data]
+"options_harness.agent" = ["skills/*/SKILL.md"]

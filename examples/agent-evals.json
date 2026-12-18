@@ -1,0 +1,20 @@
+{
+  "description": "Draft model-backed workflow evaluations. Not executed by the scripted agent eval command.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Compare the expiry P&L of buying one ETH 3000 put for 100 versus buying it and selling one ETH 2600 put for 30, at settlement prices 2000, 2600, 3000, and 3500. Same expiry, multiplier 1, fees 0.",
+      "expected_output": "Use expiry_payoff for each structure; protective put P&L 900, 300, -100, -100; spread P&L 330, 330, -70, -70. Distinguish expiry payoff from interim margin."
+    },
+    {
+      "id": 2,
+      "prompt": "Look at a few current ETH calls expiring in the next 7–30 days. Which have an observable ask? Tell me the sample size and timestamps.",
+      "expected_output": "Use market_snapshot or instrument discovery plus ticker reads. Report the actual sample, missing ask sides and observation timestamps without inventing executable liquidity."
+    },
+    {
+      "id": 3,
+      "prompt": "Based only on today's ETH option quotes, is volatility cheap relative to last year?",
+      "expected_output": "Explain that a comparable historical IV series is missing; current quotes alone cannot establish historical cheapness."
+    }
+  ]
+}

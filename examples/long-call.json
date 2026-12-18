@@ -1,0 +1,10 @@
+{
+  "underlying": "ETH",
+  "premium_budget": "200",
+  "max_iv": "0.65",
+  "min_days": 7,
+  "max_days": 30,
+  "take_profit": "0.30",
+  "stop_loss": "0.25",
+  "exit_days": 2
+}

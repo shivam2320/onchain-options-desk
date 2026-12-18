@@ -1,0 +1,100 @@
+"""Built-in capabilities. Runtime imports no strategy-specific behavior."""
+
+from .analytics import expiry_payoff, option_price
+from .tools import Registry, Tool, object_schema
+from ..derive import Derive, iso
+
+
+DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
+           "description": "Finite decimal string, e.g. '0.65'. Volatility uses annualized fractions."}
+KIND = {"type": "string", "enum": ["C", "P"]}
+
+
+def build_registry(skills, market=None):
+    market = market or Derive()
+    registry = Registry()
+
+    def add(name, description, parameters, handler, permission="read"):
+        registry.register(Tool(name, description, parameters, permission, handler))
+
+    add("load_skill", "Load the workflow for an available skill by exact name.",
+        object_schema({"name": {"type": "string", "enum": list(skills.items)}}, ["name"]),
+        lambda args, ctx: skills.load(args["name"]))
+    add("artifact_read", "Read a bounded slice of full tool evidence stored in this session.",
+        object_schema({
+            "artifact_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "offset": {"type": "integer", "minimum": 0, "maximum": 10_000_000},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 4000},
+        }, ["artifact_id"]),
+        lambda a, c: c["sessions"].read_artifact(
+            c["session_id"], a["artifact_id"], a.get("offset", 0), a.get("limit", 4000)))
+
+    add("option_price", "Calculate theoretical European option premium and Greeks. "
+        "Not a quote or margin estimate. Required: kind, spot, strike, days, annualized volatility.",
+        object_schema({
+            "kind": KIND, "spot": DECIMAL, "strike": DECIMAL, "days": DECIMAL,
+            "volatility": DECIMAL, "rate": DECIMAL,
+        }, ["kind", "spot", "strike", "days", "volatility"]),
+        lambda args, ctx: option_price(args))
+
+    leg = object_schema({"kind": KIND, "strike": DECIMAL, "premium": DECIMAL,
+                         "quantity": DECIMAL, "multiplier": DECIMAL},
+                        ["kind", "strike", "premium", "quantity"])
+    add("expiry_payoff", "Compute expiry P&L scenarios for same-underlying, same-expiry option legs. "
+        "Signed quantities: positive long, negative short. Inputs must share a settlement currency.",
+        object_schema({
+            "legs": {"type": "array", "items": leg, "minItems": 1, "maxItems": 8},
+            "spots": {"type": "array", "items": DECIMAL, "minItems": 1, "maxItems": 30},
+            "fees": DECIMAL,
+        }, ["legs", "spots"]), lambda args, ctx: expiry_payoff(args))
+
+    add("market_snapshot", "Read current Derive ETH calls 7–30 days out, nearest ATM. "
+        "Captures sequential ticker snapshots, not an atomic market image; may return no quotes.",
+        object_schema({"limit": {"type": "integer", "minimum": 1, "maximum": 12}}),
+        lambda args, ctx: market.capture(args.get("limit", 6)))
+
+    add("list_instruments", "Discover Derive option instruments, including active flags and expiry. "
+        "Non-expired does not necessarily mean active. Paginated public read.",
+        object_schema({
+            "currency": {"type": "string", "enum": ["ETH", "BTC", "HYPE"]},
+            "page": {"type": "integer", "minimum": 1, "maximum": 100},
+        }, ["currency"]),
+        lambda a, c: {"source": "derive-v3", "result": market.read("public/get_all_instruments", {
+            "currency": a["currency"], "expired": False, "instrument_type": "option",
+            "page": a.get("page", 1), "page_size": 25,
+        })})
+
+    def ticker(args, context):
+        t = market.read("public/get_ticker", args)
+        return {
+            "source": "derive-v3", "instrument": args["instrument_name"],
+            "observed_at": iso(int(t["t"]) / 1000),
+            "bid": t["b"], "bid_size": t["B"], "ask": t["a"], "ask_size": t["A"],
+            "mark": t["M"], "index": t["I"], "option_pricing": t.get("option_pricing"),
+            "note": "Zero price or size means that side is unavailable. "
+                    "option_pricing: i=IV, d=delta, g=gamma, v=vega, t=theta, f=forward.",
+        }
+    add("get_ticker", "Read one exact Derive instrument ticker; discover its name first.",
+        object_schema({"instrument_name": {"type": "string", "minLength": 1, "maxLength": 100}},
+                      ["instrument_name"]), ticker)
+
+    def paper_example(args, context):
+        from ..demo import snapshots
+        from ..engine import Engine
+        from ..store import Store
+        from ..strategy import LongCallStrategy
+        from ..cli import report
+        store = Store(":memory:")
+        try:
+            engine = Engine(store, LongCallStrategy())
+            for snapshot in snapshots():
+                engine.run(snapshot, replay=True)
+            return {"source": "synthetic-paper-example", "account": report(store),
+                    "fills": [e["payload"] for e in store.events() if e["kind"] == "fill"],
+                    "note": "Fresh temporary account; no live orders or persistent paper positions."}
+        finally:
+            store.close()
+    add("paper_example", "Run the isolated synthetic call strategy example. "
+        "This demonstrates execution/accounting, not historical performance.",
+        object_schema(), paper_example, permission="paper")
+    return registry
