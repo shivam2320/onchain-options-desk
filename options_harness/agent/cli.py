@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 from .builtin import build_registry
 from .demo import DemoModel
@@ -29,6 +31,40 @@ def configure(parser):
     listing = commands.add_parser("sessions", help="List saved sessions")
     show = commands.add_parser("show", help="Inspect a session's complete turns and event trace")
     show.add_argument("session")
+    task = commands.add_parser("task", help="Manage durable background tasks")
+    task.add_argument("--db", default="data/agent.sqlite")
+    actions = task.add_subparsers(dest="task_action", required=True)
+    enqueue = actions.add_parser("add")
+    enqueue.add_argument("prompt")
+    enqueue.add_argument("--session")
+    enqueue.add_argument("--model")
+    enqueue.add_argument("--base-url")
+    enqueue.add_argument("--demo", action="store_true")
+    enqueue.add_argument("--mode", choices=["read", "paper"], default="read")
+    enqueue.add_argument("--run-at")
+    enqueue.add_argument("--interval", type=int)
+    enqueue.add_argument("--max-runs", type=int, default=1)
+    actions.add_parser("list")
+    for action in ("show", "cancel", "retry"):
+        actions.add_parser(action).add_argument("task_id")
+    worker = commands.add_parser("worker", help="Process queued work while this process is running")
+    worker.add_argument("--db", default="data/agent.sqlite")
+    worker.add_argument("--once", action="store_true")
+    worker.add_argument("--poll-seconds", type=int, default=5)
+    memory = commands.add_parser("memory", help="Inspect and maintain session memory")
+    memory.add_argument("--db", default="data/agent.sqlite")
+    memory.add_argument("--session", required=True)
+    actions = memory.add_subparsers(dest="memory_action", required=True)
+    search = actions.add_parser("search")
+    search.add_argument("query", nargs="?", default="")
+    put = actions.add_parser("put")
+    put.add_argument("key")
+    put.add_argument("content")
+    put.add_argument("--kind", choices=["note", "preference", "decision", "observation"], default="note")
+    put.add_argument("--source-artifact")
+    put.add_argument("--expires-at")
+    for action in ("get", "delete", "history"):
+        actions.add_parser(action).add_argument("key")
     for p in (ask, demo, listing, show):
         p.add_argument("--db", default="data/agent.sqlite")
 
@@ -54,6 +90,8 @@ def run(args):
         model, limits = DemoModel(), Limits()
     sessions = Sessions(args.db)
     try:
+        if args.agent_command in ("task", "worker", "memory"):
+            return control(args, sessions, registry, skills)
         if args.agent_command == "sessions":
             print(json.dumps(sessions.list(), indent=2))
             return 0
@@ -78,3 +116,52 @@ def run(args):
         return 0 if result["status"] == "completed" else 1
     finally:
         sessions.close()
+
+
+def control(args, sessions, registry, skills):
+    from .memory import Memory
+    from .tasks import Tasks, Worker
+    if args.agent_command == "memory":
+        memory = Memory(sessions)
+        with sessions.lock():
+            if args.memory_action == "put":
+                result = memory.put(args.session, args.key, args.content, args.kind,
+                                    source_artifact=args.source_artifact, expires_at=args.expires_at)
+            elif args.memory_action == "search":
+                result = memory.search(args.session, args.query)
+            else:
+                result = getattr(memory, args.memory_action)(args.session, args.key)
+    elif args.agent_command == "task":
+        queue = Tasks(sessions)
+        if args.task_action == "add":
+            provider = {"provider": "demo"} if args.demo else {
+                "provider": "openai-compatible",
+                "model": args.model or os.environ.get("HARNESS_MODEL"),
+                "base_url": args.base_url or os.environ.get("HARNESS_BASE_URL", "https://api.openai.com/v1"),
+            }
+            result = queue.enqueue(args.prompt, provider, args.session, args.mode,
+                                   run_at=args.run_at, interval_seconds=args.interval, max_runs=args.max_runs)
+        elif args.task_action == "list":
+            result = queue.list()
+        else:
+            method = "inspect" if args.task_action == "show" else args.task_action
+            result = getattr(queue, method)(args.task_id)
+    else:
+        if not 1 <= args.poll_seconds <= 3600:
+            raise ValueError("Poll interval must be 1–3600 seconds")
+        worker = Worker(sessions, registry, skills)
+        try:
+            while True:
+                result = worker.once()
+                if args.once or result["status"] not in ("idle", "busy"):
+                    print(json.dumps(result, indent=2), flush=True)
+                if args.once:
+                    return 0 if result["status"] in ("idle", "completed") else 1
+                if result["status"] == "interrupted":
+                    return 130
+                if result["status"] in ("idle", "busy"):
+                    time.sleep(args.poll_seconds)
+        except KeyboardInterrupt:
+            return 130
+    print(json.dumps(result, indent=2))
+    return 0

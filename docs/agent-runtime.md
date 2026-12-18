@@ -20,7 +20,8 @@ Supported constraints: required, enum, min/max length, min/max items, minimum,
 maximum. Objects reject unknown keys. Other JSON Schema features are not
 implemented. Use handler validation for domain-specific invariants.
 
-`read` permits read-only access and pure local calculations. `paper` also permits
+`read` permits read-only access and pure local calculations. Both modes allow
+the separate `memory` permission for local session notes. `paper` also permits
 simulated trading. New permissions require deliberate registry/runtime changes.
 Permission classification is code owned by the application, never chosen by
 the model or overridden by a skill.
@@ -102,6 +103,29 @@ ambiguous outcomes against the venue.
 Context pruning removes oldest **whole turns**, preserving tool-call pairing.
 The event trace reports how many turns were omitted on each model request.
 Oversized current turns stop rather than silently dropping evidence.
+
+Session memory adds a bounded catalog to each model request. The agent retrieves
+note contents explicitly; expired notes are excluded from search/catalog and
+flagged on direct retrieval. Revisions and source artifacts remain inspectable.
+
+## Background work
+
+`Tasks.enqueue(...)` persists the prompt, model endpoint/name, mode, run limits,
+schedule, and session reference. It does not persist credentials.
+`Worker.once()` acquires the same writer lock as foreground runs, recovers
+abandoned claims as interrupted, claims one due task, and calls `Agent.run`.
+Nested lock ownership is supported for this worker-to-runtime path.
+
+The worker checks cancellation before model calls, after model replies, and
+between tools. Completed effects remain recorded. Synchronous requests cannot
+be forcibly cancelled. Queue cancellation uses a separate short transaction,
+so another CLI process can request it while the worker runs.
+
+Recurring tasks have a finite `max_runs` and an interval of at least 60 seconds.
+Only successful runs schedule another occurrence. Failed/interrupted claims
+require explicit operator retry; retries are new one-off tasks linked to their
+original. An OS service manager must keep the worker process running if work
+should continue after the terminal closes.
 
 ## Analytics conventions
 

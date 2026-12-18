@@ -12,9 +12,14 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
+class RunBusy(ValueError):
+    """A foreground run or worker already owns this database."""
+
+
 class Sessions:
     def __init__(self, path="data/agent.sqlite"):
-        self.path = str(path)
+        self.path = str(Path(path).resolve()) if str(path) != ":memory:" else ":memory:"
+        self._lock_depth = 0
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, isolation_level=None)
@@ -38,6 +43,30 @@ class Sessions:
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
                 tool TEXT NOT NULL, at TEXT NOT NULL, content TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS memory_revisions (
+                id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
+                key TEXT NOT NULL, revision INTEGER NOT NULL, kind TEXT NOT NULL,
+                content TEXT NOT NULL, origin TEXT NOT NULL, source_artifact TEXT,
+                expires_at TEXT, deleted INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL,
+                UNIQUE(session_id,key,revision)
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
+                definition TEXT NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, next_run_at TEXT NOT NULL, interval_seconds INTEGER,
+                max_runs INTEGER NOT NULL, run_count INTEGER NOT NULL DEFAULT 0,
+                cancel_requested INTEGER NOT NULL DEFAULT 0, retry_of TEXT REFERENCES tasks(id)
+            );
+            CREATE TABLE IF NOT EXISTS task_runs (
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+                number INTEGER NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL,
+                finished_at TEXT, result TEXT, UNIQUE(task_id,number)
+            );
+            CREATE TABLE IF NOT EXISTS task_events (
+                id INTEGER PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id),
+                at TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS tasks_due ON tasks(state,next_run_at);
         """)
 
     def close(self):
@@ -45,18 +74,26 @@ class Sessions:
 
     @contextmanager
     def lock(self):
-        if self.path == ":memory:":
-            yield
+        # Nested runs by the same Sessions instance support worker -> Agent.run.
+        # Instances/connections are single-threaded; other processes still contend.
+        if self._lock_depth or self.path == ":memory:":
+            self._lock_depth += 1
+            try:
+                yield
+            finally:
+                self._lock_depth -= 1
             return
         import fcntl
         with open(self.path + ".lock", "a") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise ValueError("Another agent run is using this database")
+                raise RunBusy("Another agent run is using this database")
+            self._lock_depth += 1
             try:
                 yield
             finally:
+                self._lock_depth -= 1
                 fcntl.flock(handle, fcntl.LOCK_UN)
 
     def create(self, title):

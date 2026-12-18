@@ -69,6 +69,8 @@ Use `--db` to choose another database.
 |---|---|
 | `load_skill` | Load a workflow on demand |
 | `artifact_read` | Inspect full evidence from a previous tool result in the session |
+| `memory_search` / `memory_get` / `memory_put` | Retrieve and retain revisioned session notes |
+| `task_status` | Inspect background work belonging to the session |
 | `option_price` | Theoretical European premium and Greeks |
 | `expiry_payoff` | Multi-leg expiry scenarios with decimal accounting |
 | `list_instruments` | Discover Derive ETH, BTC, or HYPE option contracts |
@@ -79,6 +81,8 @@ Use `--db` to choose another database.
 `read` mode is the default. `paper_example` requires `--mode paper`; the runtime
 enforces the permission even if a model calls a hidden tool. There are no live
 order, wallet-signing, shell, or arbitrary filesystem tools.
+Both modes permit local session-memory writes through the separate `memory`
+permission; these do not grant external trading authority.
 
 ```sh
 python3 -m options_harness agent ask \
@@ -103,6 +107,45 @@ agent's context; bodies load through `load_skill`. Skills do not grant authority
 Bundled workflows are initial drafts, not model-benchmarked trading expertise.
 
 See [the extension guide](docs/agent-runtime.md) for examples and runtime semantics.
+
+## Durable tasks and memory
+
+Enqueue an offline example and process one due task:
+
+```sh
+python3 -m options_harness agent task add "Run the offline pricing example" --demo
+python3 -m options_harness agent worker --once
+python3 -m options_harness agent task list
+python3 -m options_harness agent task show TASK_ID
+```
+
+For real-model tasks, omit `--demo` and configure the model as above. The worker
+reads credentials from its environment. To run continuously, start
+`python3 -m options_harness agent worker` in a terminal or process supervisor.
+Enqueueing alone does not start a worker or install an OS background service.
+
+Use `task add ... --interval 300 --max-runs 12` for finite recurring work,
+`--run-at '2026-12-20T12:00:00+00:00'` to defer its first run, and
+`--session SESSION_ID` to reuse context. Recurrence is fixed-delay after a
+successful run; failure or cancellation stops it. `task cancel TASK_ID` requests
+cooperative cancellation. `task retry TASK_ID` creates an explicitly linked
+one-off retry of a failed, halted, cancelled, or interrupted task.
+Interrupted claims are recorded rather than automatically replayed.
+
+```sh
+python3 -m options_harness agent memory --session SESSION_ID put preferred.asset ETH --kind preference
+python3 -m options_harness agent memory --session SESSION_ID search
+python3 -m options_harness agent memory --session SESSION_ID history preferred.asset
+```
+
+Memory supports 50 current keys per session, 2,000 characters per note, revisions,
+deletion, optional expiration, and source-artifact references. Observation notes
+require evidence from the same session. A bounded key catalog remains available
+even when older conversation turns leave context; full notes load through tools.
+Notes are context, not verified facts or permission overrides.
+
+For task/memory commands, put `--db PATH` before the subcommand:
+`agent task --db data/other.sqlite list`.
 
 ## Runtime behavior
 
@@ -142,5 +185,9 @@ available. See [paper-trading documentation](docs/paper-trading.md).
 ## Current boundary
 
 This is the first functioning harness core. Live trading, portfolio-margin
-integration, RFQ, automatic settlement, durable background tasks, streaming UI,
+integration, RFQ, automatic settlement, streaming UI,
 and Nautilus integration are not implemented yet.
+
+The component map, current status, and remaining build sequence are in
+[the architecture roadmap](docs/architecture.md). Next is a protocol-capability
+interface and read-only portfolio service.

@@ -76,7 +76,7 @@ class Registry:
     def register(self, tool):
         if tool.name in self.tools:
             raise ValueError("Duplicate tool: " + tool.name)
-        if tool.permission not in ("read", "paper"):
+        if tool.permission not in ("read", "paper", "memory"):
             raise ValueError("Unsupported permission: " + tool.permission)
         self.tools[tool.name] = tool
 
@@ -85,7 +85,7 @@ class Registry:
 
     @staticmethod
     def allowed(tool, mode):
-        return tool.permission == "read" or (mode == "paper" and tool.permission == "paper")
+        return tool.permission in ("read", "memory") or (mode == "paper" and tool.permission == "paper")
 
     def execute(self, name, arguments, mode, context):
         tool = self.tools.get(name)

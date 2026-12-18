@@ -1,6 +1,7 @@
 """Built-in capabilities. Runtime imports no strategy-specific behavior."""
 
 from .analytics import expiry_payoff, option_price
+from .memory import Memory, KINDS
 from .tools import Registry, Tool, object_schema
 from ..derive import Derive, iso
 
@@ -28,6 +29,36 @@ def build_registry(skills, market=None):
         }, ["artifact_id"]),
         lambda a, c: c["sessions"].read_artifact(
             c["session_id"], a["artifact_id"], a.get("offset", 0), a.get("limit", 4000)))
+
+    memory_key = {"type": "string", "minLength": 1, "maxLength": 64}
+    add("memory_search", "Search this session's durable notes. Expired/deleted notes are omitted.",
+        object_schema({"query": {"type": "string", "maxLength": 200},
+                       "limit": {"type": "integer", "minimum": 1, "maximum": 20}}),
+        lambda a, c: Memory(c["sessions"]).search(c["session_id"], a.get("query", ""), a.get("limit", 10)))
+    add("memory_get", "Read one session memory key with provenance and an explicit expired flag.",
+        object_schema({"key": memory_key}, ["key"]),
+        lambda a, c: Memory(c["sessions"]).get(c["session_id"], a["key"]))
+    add("memory_put", "Save or revise a short session note, decision, preference or observation. "
+        "Observation entries require a source_artifact. Never store credentials or hidden reasoning.",
+        object_schema({
+            "key": memory_key, "content": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "kind": {"type": "string", "enum": list(KINDS)},
+            "source_artifact": {"type": "string", "minLength": 1, "maxLength": 64},
+            "expires_at": {"type": "string", "minLength": 1, "maxLength": 40,
+                           "description": "Optional ISO 8601 timestamp with timezone."},
+        }, ["key", "content", "kind"]),
+        lambda a, c: Memory(c["sessions"]).put(c["session_id"], origin="agent", **a),
+        permission="memory")
+
+    def task_status(args, context):
+        from .tasks import Tasks
+        queue = Tasks(context["sessions"])
+        if args.get("task_id"):
+            return queue.inspect(args["task_id"], context["session_id"])
+        return queue.list(context["session_id"], limit=10)
+    add("task_status", "Inspect background tasks and results belonging to this session. "
+        "Task creation and cancellation are operator CLI actions.",
+        object_schema({"task_id": {"type": "string", "minLength": 1, "maxLength": 64}}), task_status)
 
     add("option_price", "Calculate theoretical European option premium and Greeks. "
         "Not a quote or margin estimate. Required: kind, spot, strike, days, annualized volatility.",
