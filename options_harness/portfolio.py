@@ -165,23 +165,91 @@ class Portfolios:
         return {"artifact_id": artifact_id, "source": "operator-import",
                 "account": raw["account"], "protocol": raw["protocol"]}
 
+    def sync(self, session_id, adapter, account):
+        """Operator-owned read; save a new immutable snapshot only after success."""
+        self.sessions.require(session_id)
+        with self.sessions.lock():
+            snapshot = adapter.portfolio(account)
+            if snapshot.get("schema_version") != 2 or snapshot.get("protocol") != "derive":
+                raise ValueError("Expected normalized Derive account snapshot v2")
+            previous = None
+            rows = self.sessions.db.execute(
+                "SELECT id,content FROM artifacts WHERE session_id=? AND tool='portfolio_sync' "
+                "ORDER BY rowid DESC", (session_id,))
+            for row in rows:
+                candidate = json.loads(row["content"])["snapshot"]
+                if (candidate["account"] == snapshot["account"]
+                        and candidate["wallet"].lower() == snapshot["wallet"].lower()):
+                    if timestamp(candidate["observed_at"]) >= timestamp(snapshot["observed_at"]):
+                        raise ValueError("Synced account snapshots must advance in time")
+                    previous = row["id"], candidate
+                    break
+            changes = account_changes(previous[1], snapshot) if previous else None
+            artifact_id, _ = self.sessions.artifact(session_id, "portfolio_sync", {
+                "source": "derive-authenticated", "snapshot": snapshot,
+                "previous_artifact": previous[0] if previous else None, "changes": changes,
+            })
+            return {"artifact_id": artifact_id, "source": "derive-authenticated",
+                    "account": snapshot["account"], "previous_artifact": previous[0] if previous else None,
+                    "changes": changes}
+
     def list(self, session_id):
         self.sessions.require(session_id)
         rows = self.sessions.db.execute(
-            "SELECT id,at,content FROM artifacts WHERE session_id=? AND tool='portfolio_import' "
+            "SELECT id,at,content FROM artifacts WHERE session_id=? AND tool IN ('portfolio_import','portfolio_sync') "
             "ORDER BY rowid DESC LIMIT 100", (session_id,))
         return [{"artifact_id": row["id"], "imported_at": row["at"],
+                 "source": json.loads(row["content"])["source"],
                  **{k: json.loads(row["content"])["snapshot"][k]
                     for k in ("protocol", "account", "observed_at", "complete")}} for row in rows]
 
     def read(self, session_id, artifact_id):
         row = self.sessions.db.execute(
-            "SELECT content FROM artifacts WHERE id=? AND session_id=? AND tool='portfolio_import'",
+            "SELECT content FROM artifacts WHERE id=? AND session_id=? AND tool IN ('portfolio_import','portfolio_sync')",
             (artifact_id, session_id)).fetchone()
         if row is None:
-            raise ValueError("Imported portfolio not found in this session")
+            raise ValueError("Portfolio not found in this session")
         return json.loads(row["content"])
 
     def summary(self, session_id, artifact_id):
         evidence = self.read(session_id, artifact_id)
+        if evidence["source"] == "derive-authenticated":
+            return dict(summarize_account(evidence["snapshot"]), source=evidence["source"],
+                        source_artifact=artifact_id, previous_artifact=evidence["previous_artifact"],
+                        changes=evidence["changes"])
         return dict(summarize(evidence["snapshot"]), source=evidence["source"], source_artifact=artifact_id)
+
+
+def summarize_account(snapshot, now=None):
+    clock = now or datetime.now(timezone.utc)
+    age = (clock - timestamp(snapshot["observed_at"])).total_seconds()
+    return dict(snapshot, evaluated_at=clock.isoformat(), snapshot_age_seconds=age,
+                issues=[] if 0 <= age <= 300 else ["account-snapshot-stale-or-future"],
+                margin_available=None,
+                limitations="Venue-reported values, not independently reconciled accounting. "
+                "Greeks retain venue conventions and are not rescaled or aggregated. "
+                "Net margin figures are not free cash or order-admission authorization. "
+                "Snapshot differences do not identify fills, funding or settlement events.")
+
+
+def account_changes(before, after):
+    """Quantity and order-state differences, without inventing their causes."""
+    changes = {}
+    for collection, key, fields in (
+        ("balances", "asset", ("quantity",)),
+        ("positions", "instrument", ("quantity",)),
+        ("open_orders", "id", ("remaining", "limit_price", "status")),
+    ):
+        old = {item[key]: item for item in before[collection]}
+        new = {item[key]: item for item in after[collection]}
+        entries = []
+        for identifier in sorted(set(old) | set(new)):
+            a, b = old.get(identifier), new.get(identifier)
+            values = {field: {"before": a.get(field) if a else None,
+                              "after": b.get(field) if b else None}
+                      for field in fields if (a.get(field) if a else None) != (b.get(field) if b else None)}
+            if values:
+                entries.append({key: identifier, "fields": values,
+                                "change": "added" if a is None else "removed" if b is None else "updated"})
+        changes[collection] = entries
+    return changes

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect Derive · Options Harness</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">OPTIONS HARNESS / DERIVE</p>
+    <h1>Connect your wallet</h1>
+    <p>Read your balances, positions, and open orders into a saved harness session.</p>
+    <p>No private key entry. Your wallet signs a timestamp login—not a transaction or trading order.</p>
+    <button id="connect">Connect wallet</button>
+    <p id="wallet"></p>
+    <label for="account">Derive subaccount</label>
+    <select id="account" disabled><option>Select an account</option></select>
+    <button id="sync" disabled>Approve login &amp; sync</button>
+    <button id="reconcile" disabled>Approve activity &amp; compare</button>
+    <p class="small">After two snapshots of the same account, compare the changes with its activity history.
+      This requires a separate login approval.</p>
+    <p id="status" role="status" aria-live="polite">Ready to connect.</p>
+    <pre id="result"></pre>
+    <p class="small">This local window uses a fresh login for each sync. It does not register a session key.
+      Supports an injected Ethereum wallet such as MetaMask. No WalletConnect or smart-contract signature support.</p>
+  </main>
+</body>
+</html>

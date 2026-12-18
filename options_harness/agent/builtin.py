@@ -6,6 +6,7 @@ from .tools import Registry, Tool, object_schema
 from ..derive import Derive
 from ..protocols import DeriveProtocol, Protocols
 from ..portfolio import Portfolios
+from ..reconciliation import Reconciliation
 
 
 DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
@@ -29,12 +30,17 @@ def build_registry(skills, market=None, protocols=None):
         object_schema({"wallet": {"type": "string", "minLength": 42, "maxLength": 42},
                        "protocol": protocol_name}, ["wallet"]),
         lambda a, c: protocols.get(a.get("protocol", "derive")).accounts(a["wallet"]))
-    add("portfolio_list", "List operator-imported account snapshots in this session, newest imports first.",
+    add("portfolio_list", "List imported or authenticated account snapshots in this session, newest first.",
         object_schema(), lambda a, c: Portfolios(c["sessions"]).list(c["session_id"]))
-    add("portfolio_summary", "Summarize an imported option portfolio by currency and underlying. "
-        "Flags stale/missing pricing. No live account sync, margin, or open-order exposure calculation.",
+    add("portfolio_summary", "Inspect a stored account snapshot. Imported v1 options have grouped exposure; "
+        "authenticated v2 accounts retain venue values, mixed positions and snapshot differences. "
+        "Flags staleness. Does not sync or calculate available margin.",
         object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
         lambda a, c: Portfolios(c["sessions"]).summary(c["session_id"], a["artifact_id"]))
+    add("reconciliation_report", "Read saved activity evidence and snapshot comparisons. Check source "
+        "coverage, uncertain events and residuals; numerical agreement is not complete reconciliation.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: Reconciliation(c["sessions"]).read(c["session_id"], a["artifact_id"]))
     add("load_skill", "Load the workflow for an available skill by exact name.",
         object_schema({"name": {"type": "string", "enum": list(skills.items)}}, ["name"]),
         lambda args, ctx: skills.load(args["name"]))

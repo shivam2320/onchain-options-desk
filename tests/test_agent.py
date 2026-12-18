@@ -137,8 +137,11 @@ class AgentTests(unittest.TestCase):
 
     def test_context_prunes_whole_turns(self):
         model = ScriptedModel([{"content": "first answer"}, {"content": "second answer"}])
+        probe = Agent(model, self.registry, self.sessions, self.skills)
+        empty_context, _ = probe.context([], [])
+        overhead = len(json.dumps(empty_context)) + len(json.dumps(self.registry.specs("read")))
         agent = Agent(model, self.registry, self.sessions, self.skills,
-                      limits=Limits(max_context_chars=20000))
+                      limits=Limits(max_context_chars=overhead + 15000))
         first = agent.run("x" * 10000)
         self.assertEqual(first["status"], "completed")
         second = agent.run("y" * 10000, first["session_id"])

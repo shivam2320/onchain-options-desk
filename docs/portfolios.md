@@ -6,8 +6,9 @@ tickers, and public wallet-to-subaccount discovery. Existing market tools use
 this adapter; `market_snapshot` remains the specialized ETH-call sampler.
 
 `protocol_capabilities` reports implemented support, including explicit
-unsupported capabilities. `portfolio(account)` is the adapter boundary for
-future authenticated synchronization. The current Derive adapter rejects it:
+unsupported capabilities. `portfolio(account)` requires an injected authenticated
+client; the default model-facing adapter remains public-only. The operator
+`portfolio sync` command configures that client. See [authenticated sync](derive-auth.md).
 the public `/public/get_subaccounts` endpoint returns account IDs, while detailed
 holdings use authenticated `/private/get_subaccount`.
 
@@ -53,7 +54,7 @@ Use `artifact_read` to inspect the full underlying evidence.
   `remaining` quantity, and positive `limit_price`.
 
 All three arrays are required, even when empty. Numeric inputs use finite decimal
-values. V1 is **option-only**: mixed perp/spot accounts need a later schema; do not
+values. V1 is **option-only**: authenticated mixed accounts use v2; do not
 discard those positions and label the remaining export complete.
 
 ## Summary semantics
@@ -72,4 +73,4 @@ rather than removed or priced at invented intrinsic value.
 This is a read-only valuation service. Equity is a mark estimate, not an executable
 liquidation quote. Open orders are shown separately; their exposure and margin
 reservations are not included. Available margin stays unknown. Cost basis, P&L,
-collateral haircuts, authenticated synchronization, and settlement are future work.
+collateral haircuts and settlement reconciliation are future work.

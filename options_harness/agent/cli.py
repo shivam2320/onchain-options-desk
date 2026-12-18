@@ -72,11 +72,23 @@ def configure(parser):
     actions.add_parser("import").add_argument("path")
     actions.add_parser("list")
     actions.add_parser("summary").add_argument("artifact_id")
+    actions.add_parser("sync", help="Read a Derive account using local session-key credentials").add_argument(
+        "--account", type=int, required=True)
+    actions.add_parser("reconcile", help="Fetch activity between a synced snapshot and its predecessor").add_argument(
+        "artifact_id")
+    actions.add_parser("report", help="Read a saved account reconciliation report").add_argument("artifact_id")
+    connect = commands.add_parser("connect", help="Connect an Ethereum browser wallet for a Derive account sync")
+    connect.add_argument("--session", help="Save evidence in an existing session; otherwise create one")
+    connect.add_argument("--db", default="data/agent.sqlite")
+    connect.add_argument("--no-open", action="store_true", help="Print the browser URL without opening it")
     for p in (ask, demo, listing, show):
         p.add_argument("--db", default="data/agent.sqlite")
 
 
 def run(args):
+    if args.agent_command == "connect":
+        from ..wallet_connect import connect
+        return connect(args.db, args.session, not args.no_open)
     skills = Skills()
     registry = build_registry(skills)
     if args.agent_command == "skills":
@@ -132,7 +144,20 @@ def control(args, sessions, registry, skills):
         from pathlib import Path
         from ..portfolio import Portfolios
         portfolios = Portfolios(sessions)
-        if args.portfolio_action == "import":
+        if args.portfolio_action in ("reconcile", "report"):
+            from ..reconciliation import Reconciliation
+            service = Reconciliation(sessions)
+            if args.portfolio_action == "report":
+                result = service.read(args.session, args.artifact_id)
+            else:
+                from ..derive_account import DeriveAccount
+                result = service.run(args.session, args.artifact_id, DeriveAccount.from_env())
+        elif args.portfolio_action == "sync":
+            from ..derive_account import DeriveAccount
+            from ..protocols import DeriveProtocol
+            result = portfolios.sync(args.session, DeriveProtocol(account_client=DeriveAccount.from_env()),
+                                     args.account)
+        elif args.portfolio_action == "import":
             path = Path(args.path)
             if path.stat().st_size > 2_000_000:
                 raise ValueError("Portfolio import exceeds 2 MB")

@@ -22,7 +22,7 @@ class ReadProtocol(Protocol):
         ...
 
     def portfolio(self, account: str) -> dict:
-        """Return a normalized v1 portfolio snapshot, if supported."""
+        """Return a versioned portfolio snapshot, if configured."""
         ...
 
 
@@ -30,16 +30,19 @@ class DeriveProtocol:
     name = "derive"
     version = 1
 
-    def __init__(self, client=None):
+    def __init__(self, client=None, account_client=None):
         self.client = client or Derive()
+        self.account_client = account_client
 
     def capabilities(self):
         return {
             "protocol": self.name, "interface_version": self.version, "api": "derive-v3",
-            "supported": ["instruments", "ticker", "account_discovery", "eth_call_sample"],
-            "unsupported": ["portfolio", "margin", "orders", "signing", "settlement"],
+            "supported": ["instruments", "ticker", "account_discovery", "eth_call_sample"] +
+                         (["portfolio"] if self.account_client else []),
+            "unsupported": ([] if self.account_client else ["portfolio"]) +
+                           ["margin", "orders", "signing", "settlement"],
             "note": "Adapter support, not the venue's complete feature set. "
-                    "Detailed account data requires a separate authenticated adapter.",
+                    "Portfolio reads require an injected authenticated account client.",
         }
 
     def instruments(self, currency, page=1):
@@ -67,7 +70,9 @@ class DeriveProtocol:
             "public/get_subaccounts", {"wallet": wallet})}
 
     def portfolio(self, account):
-        raise ValueError("Derive live portfolios are not connected; import an account snapshot")
+        if self.account_client is None:
+            raise ValueError("Derive account client is not configured; use the operator portfolio sync command")
+        return self.account_client.portfolio(account)
 
 
 class Protocols:

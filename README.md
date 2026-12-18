@@ -16,7 +16,9 @@ harness. A strategy is an optional integration.
 
 ## Try it without an API key
 
-Python 3.9+, no external dependencies. Session locking currently targets macOS/Linux.
+Python 3.9+; core/offline commands have no external dependencies.
+Session-key-based Derive sync uses an optional signing dependency; browser-wallet login does not.
+Session locking currently targets macOS/Linux.
 
 ```sh
 python3 -m options_harness agent demo
@@ -73,6 +75,7 @@ Use `--db` to choose another database.
 | `task_status` | Inspect background work belonging to the session |
 | `protocol_capabilities` / `discover_accounts` | Inspect adapter support and discover wallet account IDs |
 | `portfolio_list` / `portfolio_summary` | Read imported account snapshots and grouped exposure |
+| `reconciliation_report` | Inspect saved activity evidence, coverage gaps, and snapshot residuals |
 | `option_price` | Theoretical European premium and Greeks |
 | `expiry_payoff` | Multi-leg expiry scenarios with decimal accounting |
 | `list_instruments` | Discover Derive ETH, BTC, or HYPE option contracts |
@@ -151,9 +154,9 @@ For task/memory commands, put `--db PATH` before the subcommand:
 
 ## Protocols and portfolios
 
-Market tools now use a versioned protocol adapter. Derive supports public
-instrument/ticker reads and wallet account-ID discovery; authenticated holdings
-are not connected yet.
+Market tools use a versioned protocol adapter. Derive supports public
+instrument/ticker reads and wallet account-ID discovery. An operator-only
+authenticated sync is available through a browser wallet or locally configured session key.
 
 The read-only portfolio service accepts operator-imported option-account snapshots:
 
@@ -165,6 +168,26 @@ python3 -m options_harness agent portfolio --session SESSION_ID summary ARTIFACT
 It groups valuation by currency and Greeks by underlying, preserves unknown
 values, and flags stale data or expired positions. The example is hypothetical
 and will normally be stale. See [snapshot conventions and limitations](docs/portfolios.md).
+
+For authenticated balances, mixed option/perpetual holdings, and open orders:
+
+```sh
+python3 -m options_harness agent connect
+```
+
+A local browser window lets you connect an Ethereum wallet, choose its Derive
+subaccount, and approve a timestamp login. No private key entry or signing
+dependency is needed for this path. Use `--session SESSION_ID` to reuse a session.
+Each sync retains a snapshot and differences from the previous one.
+
+See [Derive authentication setup](docs/derive-auth.md) for browser support and
+the alternative session-key CLI.
+
+After two syncs of the same account, click **Approve activity & compare** to
+fetch bounded trade, funding, transfer, deposit/withdrawal, interest, and option
+settlement history. The report distinguishes confirmed quantity changes from
+uncertain evidence and partial cash reconciliation.
+See [activity reconciliation](docs/reconciliation.md) for usage and limits.
 
 ## Runtime behavior
 
@@ -208,5 +231,6 @@ integration, RFQ, automatic settlement, streaming UI,
 and Nautilus integration are not implemented yet.
 
 The component map, current status, and remaining build sequence are in
-[the architecture roadmap](docs/architecture.md). Next is authenticated account
-synchronization and reconciliation against the normalized portfolio model.
+[the architecture roadmap](docs/architecture.md). Activity reconciliation now
+retains history evidence and residuals. Complete cash accounting, order lifecycle
+reconciliation, and account-wide execution admission remain follow-on work.
