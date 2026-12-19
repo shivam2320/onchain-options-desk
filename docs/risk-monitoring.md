@@ -81,8 +81,9 @@ Overall status prioritizes `breach`, then `unknown`, then `warning`, otherwise
 `within_configured_limits`. That final label is not a guarantee of safety.
 Held-position caps omit possible pending-order fills. The separate order-aware
 caps check directional fill scenarios, with incomplete order coverage remaining
-unknown rather than passing. No proposed-order margin simulation or portfolio
-price/volatility stress engine is implemented.
+unknown rather than passing. [Price/volatility stress](stress-testing.md) is
+available as a separate hypothetical report with explicit model assumptions.
+It does not mutate alert state or provide proposed-order margin simulation.
 
 See [pending-order scenarios](order-impact.md) for the `order_impact` agent tool
 and `risk impact` CLI command. Hypothetical proposals never modify live alert state.

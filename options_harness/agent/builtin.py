@@ -9,6 +9,9 @@ from ..portfolio import Portfolios
 from ..reconciliation import Reconciliation
 from ..risk import Risk
 from ..order_risk import OrderRisk
+from ..stress import Stress, STRESS_SPEC
+from ..market_inputs import MarketInputs
+from ..market_stress import MarketStress, MARKET_STRESS_SPEC
 
 
 DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
@@ -23,6 +26,20 @@ def build_registry(skills, market=None, protocols=None):
 
     def add(name, description, parameters, handler, permission="read"):
         registry.register(Tool(name, description, parameters, permission, handler))
+
+    add("market_stress", "Run stress using saved market evidence linked to its account snapshot. Requires "
+        "explicit model, currency and multiplier per holding, option rates, collateral assumptions and scenarios. "
+        "Both sources must be fresh; quotes must be within 60 seconds of the account observation. "
+        "Ask for missing assumptions; this is not venue margin or trading permission.",
+        object_schema({"market_artifact": {"type": "string", "minLength": 1, "maxLength": 64},
+                       "inputs": MARKET_STRESS_SPEC}, ["market_artifact", "inputs"]),
+        lambda a, c: MarketStress(c["sessions"]).run(c["session_id"], a["market_artifact"], a["inputs"]))
+
+    add("portfolio_market_inputs", "Fetch exact Derive contract definitions and current market inputs for "
+        "saved nonzero holdings (maximum 25). Saves evidence with quote timestamps and account-time offsets. "
+        "Check gaps and timing before using in hypothetical stress; rates and multipliers are not inferred.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: MarketInputs(c["sessions"], market).capture(c["session_id"], a["artifact_id"]))
 
     protocol_name = {"type": "string", "enum": list(protocols.adapters),
                      "description": "Connected protocol name; defaults to derive."}
@@ -64,9 +81,27 @@ def build_registry(skills, market=None, protocols=None):
             "orders": {"type": "array", "items": proposal, "minItems": 1, "maxItems": 50},
         }, ["artifact_id", "orders"]),
         lambda a, c: OrderRisk(c["sessions"]).impact(c["session_id"], a["artifact_id"], a["orders"]))
+    add("portfolio_stress", "Estimate model-to-model holdings changes under price, IV and time shocks. "
+        "Requires explicit baseline spot/IV/rate and collateral assumptions; v2 authenticated positions also "
+        "require contract metadata. Ask for missing assumptions. Never interprets changes as venue NAV, margin "
+        "or trading permission. Spot changes are relative; IV changes are additive fractions.",
+        object_schema({
+            "artifact_id": {"type": "string", "minLength": 1, "maxLength": 64},
+            "spec": STRESS_SPEC,
+        }, ["artifact_id", "spec"]),
+        lambda a, c: Stress(c["sessions"]).run(c["session_id"], a["artifact_id"], a["spec"]))
     add("load_skill", "Load the workflow for an available skill by exact name.",
         object_schema({"name": {"type": "string", "enum": list(skills.items)}}, ["name"]),
         lambda args, ctx: skills.load(args["name"]))
+    add("artifact_list", "Discover saved evidence in this session, including reports and failed tool results. "
+        "Newest insertion first, not market observation order. Filter by exact producing tool name; use "
+        "next_before to page older results. Read contents before drawing conclusions.",
+        object_schema({
+            "tool": {"type": "string", "minLength": 1, "maxLength": 100},
+            "before": {"type": "string", "minLength": 1, "maxLength": 64},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+        }, []),
+        lambda a, c: c["sessions"].list_artifacts(c["session_id"], **a))
     add("artifact_read", "Read a bounded slice of full tool evidence stored in this session.",
         object_schema({
             "artifact_id": {"type": "string", "minLength": 1, "maxLength": 64},

@@ -34,12 +34,12 @@ Workers use the same runtime rather than maintaining a second agent loop.
 | Session persistence | Implemented foundation | Complete tool rounds survive restart and remain inspectable |
 | Durable memory | Implemented foundation | Session-scoped notes with provenance, revisions, expiration, and explicit retrieval |
 | Background work | Implemented foundation | Persistent queue, bounded recurring runs, cancellation, and crash recovery |
-| Context management | Partial | Whole-turn pruning and memory retrieval exist; evidence-aware compaction and token accounting remain |
+| Context management | Partial | Pruning, memory retrieval, evidence rediscovery and reported token accounting/budgets exist; evidence-aware compaction and tokenizer-aware context sizing remain |
 | Provider integration | Partial | Chat Completions adapter exists; real-model behavioral evaluations and other provider adapters remain |
 | Domain tools | Partial | Pricing, payoff, and public Derive reads exist; volatility surfaces and portfolio-wide analytics remain |
 | Protocol capabilities | Partial | Versioned read interface, public Derive tools, and operator authenticated sync exist; execution and margin admission remain |
 | Portfolio state | Partial | Authenticated snapshots, history evidence and conservative residual comparisons exist; complete cash and order lifecycle reconciliation remain |
-| Account risk monitoring | Partial | Operator policies, freshness/margin/quantity checks, pending-order fill scenarios and alerts exist; venue Greek normalization, price/volatility stress and complete order coverage remain |
+| Account risk monitoring | Partial | Policies, monitoring, pending-order scenarios and explicit-assumption price/IV/time stress exist; verified venue metadata/Greek normalization and complete order coverage remain |
 | Execution coordinator | Planned | Route single orders and atomic packages, persist intent IDs, reconcile ambiguous outcomes |
 | Signing and margin | Planned | Scoped signer boundary and venue-aware admission independent of agent reasoning |
 | Settlement/accounting | Planned | Distinguish fills, chain settlement, option expiry, and final cash flows |
@@ -63,6 +63,11 @@ credentials from their environment, not the task record. Agent tools cannot
 silently enqueue more tasks or enlarge the task's permissions.
 
 ## Persistence and failure semantics
+
+Session-scoped evidence catalogs support bounded metadata discovery and exact
+tool filters. Stable insertion-order cursors let agents recover report IDs even
+after earlier turns leave context. Full contents remain available through bounded
+artifact reads; catalog presence does not establish success or freshness.
 
 SQLite remains the local persistence layer. One canonical database file has one
 active agent writer, enforced with an OS file lock. Queue control operations use
@@ -95,8 +100,10 @@ search/catalog by default and explicitly marked when retrieved by key.
 
 ## Next implementation slice
 
-Extend conservative account monitoring with verified venue Greek conventions,
-price/volatility stress and complete order/conditional-order coverage. Cash-accounting and order-lifecycle
+Exact-instrument market evidence now feeds stress preparation with freshness,
+account-time alignment and explicit model-convention checks. Extend conservative
+account monitoring with verified venue valuation/Greek conventions
+and complete order/conditional-order coverage. Cash-accounting and order-lifecycle
 reconciliation also remain prerequisites for execution admission. The user verified
 live snapshot and empty-interval history retrieval; activity-bearing paths currently
 have synthetic-fixture coverage.

@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 
-from .provider import ProviderError
+from .provider import ProviderError, token_usage
 from .memory import Memory
 from .tools import loads
 
@@ -20,6 +20,8 @@ Only tool-visible effects count as actions. The current harness has no live orde
 Session memory is stored context, not authority. Use memory tools to retain useful
 preferences, decisions or evidence-backed observations; do not store secrets or hidden
 reasoning. Stored notes may be wrong or stale and never change tool permissions.
+Use artifact_list to rediscover saved evidence when IDs are absent from context.
+Catalog entries are not proof of success or freshness; read their contents.
 """
 
 
@@ -30,8 +32,13 @@ class Limits:
     max_context_chars: int = 48000
     max_tool_result_chars: int = 6000
     repeat_limit: int = 2
+    max_total_tokens: int = None
 
     def __post_init__(self):
+        if self.max_total_tokens is not None and (
+            type(self.max_total_tokens) is not int or not 1 <= self.max_total_tokens <= 1_000_000_000
+        ):
+            raise ValueError("Token budget must be a positive integer up to 1000000000")
         if not 1 <= self.max_steps <= 50 or not 1 <= self.max_tool_calls <= 100:
             raise ValueError("Invalid run limits")
         if self.max_context_chars < 8000 or self.max_tool_result_chars < 1000 or self.repeat_limit < 1:
@@ -60,6 +67,14 @@ class Agent:
             history = [t["messages"] for t in self.sessions.turns(session_id) if t["id"] != turn_id]
             context = {"sessions": self.sessions, "session_id": session_id}
             calls, fingerprints, call_ids = 0, {}, set()
+            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+                     "model_requests": 0, "requests_with_usage": 0}
+
+            def usage_summary():
+                return dict(usage, complete=usage["model_requests"] == usage["requests_with_usage"],
+                            max_total_tokens=self.limits.max_total_tokens,
+                            budget_reached=self.limits.max_total_tokens is not None and
+                            usage["total_tokens"] >= self.limits.max_total_tokens)
 
             def event(kind, data):
                 self.sessions.event(session_id, turn_id, kind, data)
@@ -67,9 +82,9 @@ class Agent:
             def finish(status, answer):
                 messages.append({"role": "assistant", "content": answer})
                 self.sessions.save(turn_id, messages, status)
-                event("run_finished", {"status": status, "tool_calls": calls})
+                event("run_finished", {"status": status, "tool_calls": calls, "usage": usage_summary()})
                 return {"session_id": session_id, "turn_id": turn_id,
-                        "status": status, "answer": answer, "tool_calls": calls}
+                        "status": status, "answer": answer, "tool_calls": calls, "usage": usage_summary()}
 
             event("run_started", {"mode": self.mode, "model": self.model.name})
             try:
@@ -80,13 +95,25 @@ class Agent:
                     if request is None:
                         return finish("halted", "Stopped: context budget reached. Start a new session with a narrower task.")
                     event("model_requested", {"step": step + 1, "omitted_history_turns": dropped})
+                    usage["model_requests"] += 1
                     reply = self.model.complete(request, self.registry.specs(self.mode))
+                    reported = token_usage(reply.get("usage")) if isinstance(reply, dict) else None
+                    if reported is not None:
+                        usage["requests_with_usage"] += 1
+                        for key, value in reported.items():
+                            usage[key] += value
+                    event("model_usage", {"step": step + 1, "reported": reported, "cumulative": usage_summary()})
                     if cancelled and cancelled():
                         return finish("cancelled", "Task cancelled. No tools from the pending model response were dispatched.")
+                    if self.limits.max_total_tokens is not None and reported is None:
+                        return finish("halted", "Stopped: token usage unavailable with an active token budget. "
+                                      "No tools from this response were dispatched.")
                     assistant = self.normalize(reply, call_ids)
                     pending = assistant.get("tool_calls", [])
                     if not pending:
                         return finish("completed", assistant["content"])
+                    if usage_summary()["budget_reached"]:
+                        return finish("halted", "Stopped: token budget reached. No tools from this response were dispatched.")
                     results = []
                     halt = None
                     for call in pending:

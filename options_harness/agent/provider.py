@@ -22,6 +22,17 @@ class ProviderError(Exception):
     pass
 
 
+def token_usage(raw):
+    """Only standard aggregate counters; absent/invalid usage is unknown."""
+    keys = ("prompt_tokens", "completion_tokens", "total_tokens")
+    if not isinstance(raw, dict) or any(type(raw.get(k)) is not int or not 0 <= raw[k] <= 2**63 - 1
+                                        for k in keys):
+        return None
+    if raw["total_tokens"] != raw["prompt_tokens"] + raw["completion_tokens"]:
+        return None
+    return {k: raw[k] for k in keys}
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -70,7 +81,8 @@ class OpenAICompatible:
             message = choice["message"]
             # Intentionally discard provider reasoning fields and other unknown metadata.
             return {"role": "assistant", "content": message.get("content"),
-                    "tool_calls": message.get("tool_calls", [])}
+                    "tool_calls": message.get("tool_calls", []),
+                    "usage": token_usage(payload.get("usage"))}
         except HTTPError as error:
             raise ProviderError("Model endpoint returned HTTP %s" % error.code) from None
         except (URLError, TimeoutError):

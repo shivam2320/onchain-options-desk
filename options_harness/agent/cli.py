@@ -21,6 +21,7 @@ def configure(parser):
     ask.add_argument("--mode", choices=["read", "paper"], default="read")
     ask.add_argument("--max-steps", type=int, default=8)
     ask.add_argument("--max-tool-calls", type=int, default=16)
+    ask.add_argument("--max-total-tokens", type=int, help="Stop further work when reported per-run tokens reach this budget")
     ask.add_argument("--json", action="store_true")
     demo = commands.add_parser("demo", help="Exercise the agent loop offline with a scripted model")
     demo.add_argument("--json", action="store_true")
@@ -31,6 +32,18 @@ def configure(parser):
     listing = commands.add_parser("sessions", help="List saved sessions")
     show = commands.add_parser("show", help="Inspect a session's complete turns and event trace")
     show.add_argument("session")
+    evidence = commands.add_parser("evidence", help="Discover and read saved session evidence")
+    evidence.add_argument("--db", default="data/agent.sqlite")
+    evidence.add_argument("--session", required=True)
+    actions = evidence.add_subparsers(dest="evidence_action", required=True)
+    catalog = actions.add_parser("list")
+    catalog.add_argument("--tool")
+    catalog.add_argument("--before")
+    catalog.add_argument("--limit", type=int, default=20)
+    read = actions.add_parser("read")
+    read.add_argument("artifact_id")
+    read.add_argument("--offset", type=int, default=0)
+    read.add_argument("--limit", type=int, default=4000)
     task = commands.add_parser("task", help="Manage durable background tasks")
     task.add_argument("--db", default="data/agent.sqlite")
     actions = task.add_subparsers(dest="task_action", required=True)
@@ -44,6 +57,7 @@ def configure(parser):
     enqueue.add_argument("--run-at")
     enqueue.add_argument("--interval", type=int)
     enqueue.add_argument("--max-runs", type=int, default=1)
+    enqueue.add_argument("--max-total-tokens", type=int, help="Per-run reported token budget")
     actions.add_parser("list")
     for action in ("show", "cancel", "retry"):
         actions.add_parser(action).add_argument("task_id")
@@ -88,11 +102,17 @@ def configure(parser):
     config = actions.add_parser("configure")
     config.add_argument("artifact_id", help="Portfolio snapshot identifying the account to monitor")
     config.add_argument("policy", help="JSON policy file")
-    for name in ("check", "alerts"):
+    for name in ("check", "alerts", "market-inputs"):
         actions.add_parser(name).add_argument("artifact_id")
     impact = actions.add_parser("impact", help="Inspect hypothetical order quantity scenarios without execution")
     impact.add_argument("artifact_id")
     impact.add_argument("orders", help="JSON file containing an array of hypothetical orders")
+    stress = actions.add_parser("stress", help="Run explicit price/IV/time scenarios against saved holdings")
+    stress.add_argument("artifact_id")
+    stress.add_argument("spec", help="JSON scenario and valuation assumptions")
+    linked = actions.add_parser("market-stress", help="Stress with linked, fresh market evidence")
+    linked.add_argument("market_artifact")
+    linked.add_argument("inputs", help="JSON explicit model assumptions, collateral inputs and scenarios")
     watch = actions.add_parser("watch", help="Recheck the latest saved snapshot; never logs in or fetches live data")
     watch.add_argument("artifact_id")
     watch.add_argument("--cycles", type=int, default=1)
@@ -120,12 +140,13 @@ def run(args):
         return 0 if result["passed"] == result["total"] else 1
     if args.agent_command == "ask":
         model = OpenAICompatible.from_env(args.model, args.base_url)
-        limits = Limits(max_steps=args.max_steps, max_tool_calls=args.max_tool_calls)
+        limits = Limits(max_steps=args.max_steps, max_tool_calls=args.max_tool_calls,
+                        max_total_tokens=args.max_total_tokens)
     else:
         model, limits = DemoModel(), Limits()
     sessions = Sessions(args.db)
     try:
-        if args.agent_command in ("task", "worker", "memory", "portfolio", "risk"):
+        if args.agent_command in ("task", "worker", "memory", "portfolio", "risk", "evidence"):
             return control(args, sessions, registry, skills)
         if args.agent_command == "sessions":
             print(json.dumps(sessions.list(), indent=2))
@@ -156,11 +177,33 @@ def run(args):
 def control(args, sessions, registry, skills):
     from .memory import Memory
     from .tasks import Tasks, Worker
-    if args.agent_command == "risk":
+    if args.agent_command == "evidence":
+        if args.evidence_action == "list":
+            result = sessions.list_artifacts(args.session, args.tool, args.before, args.limit)
+        else:
+            result = sessions.read_artifact(args.session, args.artifact_id, args.offset, args.limit)
+    elif args.agent_command == "risk":
         from pathlib import Path
         from ..risk import Risk
         service = Risk(sessions)
-        if args.risk_action == "impact":
+        if args.risk_action == "market-stress":
+            from ..market_stress import MarketStress
+            path = Path(args.inputs)
+            if path.stat().st_size > 100000:
+                raise ValueError("Market stress inputs exceed 100 KB")
+            result = MarketStress(sessions).run(args.session, args.market_artifact, json.loads(path.read_text()))
+        elif args.risk_action == "market-inputs":
+            from ..market_inputs import MarketInputs
+            with sessions.lock():
+                result = MarketInputs(sessions).capture(args.session, args.artifact_id)
+        elif args.risk_action == "stress":
+            from ..stress import Stress
+            path = Path(args.spec)
+            if path.stat().st_size > 100000:
+                raise ValueError("Stress specification exceeds 100 KB")
+            with sessions.lock():
+                result = Stress(sessions).run(args.session, args.artifact_id, json.loads(path.read_text()))
+        elif args.risk_action == "impact":
             from ..order_risk import OrderRisk
             path = Path(args.orders)
             if path.stat().st_size > 100000:
@@ -236,6 +279,7 @@ def control(args, sessions, registry, skills):
                 "base_url": args.base_url or os.environ.get("HARNESS_BASE_URL", "https://api.openai.com/v1"),
             }
             result = queue.enqueue(args.prompt, provider, args.session, args.mode,
+                                   limits={"max_total_tokens": args.max_total_tokens},
                                    run_at=args.run_at, interval_seconds=args.interval, max_runs=args.max_runs)
         elif args.task_action == "list":
             result = queue.list()

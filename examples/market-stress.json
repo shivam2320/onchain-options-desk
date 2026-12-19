@@ -1,0 +1,21 @@
+{
+  "assumptions": [
+    {
+      "instrument": "ETH-20270115-3000-C",
+      "model": "european_option",
+      "currency": "USDC",
+      "multiplier": "1",
+      "rate": "0"
+    }
+  ],
+  "collateral": [
+    {"asset": "USDC", "underlying": "USDC", "currency": "USDC", "spot": "1"}
+  ],
+  "scenarios": [
+    {
+      "name": "ETH down 20%, IV up 15 points",
+      "days_forward": "1",
+      "shocks": [{"underlying": "ETH", "spot_change": "-0.20", "iv_change": "0.15"}]
+    }
+  ]
+}

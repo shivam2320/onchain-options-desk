@@ -43,6 +43,8 @@ class Sessions:
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
                 tool TEXT NOT NULL, at TEXT NOT NULL, content TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS artifacts_session ON artifacts(session_id);
+            CREATE INDEX IF NOT EXISTS artifacts_session_tool ON artifacts(session_id,tool);
             CREATE TABLE IF NOT EXISTS memory_revisions (
                 id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
                 key TEXT NOT NULL, revision INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -169,7 +171,39 @@ class Sessions:
                         (artifact_id, session_id, tool, now(), content))
         return artifact_id, content
 
+    def list_artifacts(self, session_id, tool=None, before=None, limit=20):
+        """Newest-first insertion order, with a session-scoped keyset cursor."""
+        self.require(session_id)
+        if type(limit) is not int or not 1 <= limit <= 50:
+            raise ValueError("Artifact page size must be 1–50")
+        if tool is not None and (not isinstance(tool, str) or not 1 <= len(tool) <= 100):
+            raise ValueError("Invalid artifact tool filter")
+        params, clauses = [session_id], ["session_id=?"]
+        if before is not None:
+            if not isinstance(before, str):
+                raise ValueError("Invalid artifact cursor")
+            cursor = self.db.execute(
+                "SELECT rowid FROM artifacts WHERE session_id=? AND id=?", (session_id, before)).fetchone()
+            if cursor is None:
+                raise ValueError("Artifact cursor not found in this session")
+            clauses.append("rowid<?")
+            params.append(cursor[0])
+        if tool is not None:
+            clauses.append("tool=?")
+            params.append(tool)
+        params.append(limit + 1)
+        rows = self.db.execute(
+            "SELECT id AS artifact_id,tool,at,length(content) AS total_characters FROM artifacts WHERE " +
+            " AND ".join(clauses) + " ORDER BY rowid DESC LIMIT ?", params).fetchall()
+        items = [dict(row) for row in rows[:limit]]
+        return {"items": items, "next_before": items[-1]["artifact_id"] if len(rows) > limit else None,
+                "order": "newest insertion first",
+                "note": "Metadata only. Use artifact_read for contents and source timestamps. "
+                        "Entries include reports and tool-result wrappers, including failures."}
+
     def read_artifact(self, session_id, artifact_id, offset=0, limit=4000):
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 12000:
+            raise ValueError("Artifact reads require a nonnegative offset and a 1–12000 character limit")
         row = self.db.execute("SELECT * FROM artifacts WHERE id=? AND session_id=?",
                               (artifact_id, session_id)).fetchone()
         if row is None:

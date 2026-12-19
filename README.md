@@ -78,6 +78,10 @@ Use `--db` to choose another database.
 | `reconciliation_report` | Inspect saved activity evidence, coverage gaps, and snapshot residuals |
 | `risk_check` / `risk_alerts` | Evaluate operator-owned limits and inspect recorded risk alerts |
 | `order_impact` | Inspect hypothetical order quantity scenarios alongside known pending orders |
+| `portfolio_stress` | Model holdings changes under explicit price, IV, and time shocks |
+| `portfolio_market_inputs` | Capture exact-instrument Derive definitions and timestamped market inputs |
+| `market_stress` | Prepare stress from linked fresh market evidence and explicit model conventions |
+| `artifact_list` / `artifact_read` | Discover and inspect saved session evidence after restart or context pruning |
 | `option_price` | Theoretical European premium and Greeks |
 | `expiry_payoff` | Multi-leg expiry scenarios with decimal accounting |
 | `list_instruments` | Discover Derive ETH, BTC, or HYPE option contracts |
@@ -218,6 +222,40 @@ python3 -m options_harness agent risk --session SESSION_ID impact SNAPSHOT_ID ex
 Order-aware policy limits use `max_abs_position_with_orders`. Buy-only and
 sell-only fills are checked independently; opposing orders cannot hide risk by
 netting to zero. See [scenario assumptions and coverage](docs/order-impact.md).
+
+For price-and-volatility stress:
+
+```sh
+python3 -m options_harness agent risk --session SESSION_ID stress SNAPSHOT_ID examples/stress-scenarios.json
+```
+
+The example targets the hypothetical imported portfolio. Use explicit contract
+and valuation assumptions for other holdings. Results keep currencies separate
+and flag missing inputs; they are model changes, not venue NAV or margin.
+See [stress testing](docs/stress-testing.md).
+
+Fetch venue-backed definitions and quotes for saved Derive holdings with
+`agent risk --session SESSION_ID market-inputs SNAPSHOT_ID`.
+See [market-input evidence](docs/market-inputs.md) for timestamp handling and
+the remaining stress-model assumptions.
+
+Use `agent risk --session SESSION_ID market-stress MARKET_ARTIFACT_ID examples/market-stress.json`
+to run evidence-backed stress after editing the model assumptions. This checks
+quote/account timing and preserves both source artifact links.
+
+Find saved reports without remembering their IDs:
+
+```sh
+python3 -m options_harness agent evidence --session SESSION_ID list --tool portfolio_stress
+python3 -m options_harness agent evidence --session SESSION_ID read ARTIFACT_ID
+```
+
+See [evidence discovery and pagination](docs/evidence.md).
+
+Model runs record provider token usage. Use `agent ask ... --max-total-tokens 20000`
+or `agent task add ... --max-total-tokens 20000` to stop further work once the
+reported per-run budget is reached. Missing usage is explicit; a single response
+can exceed the budget. See [model usage and budget semantics](docs/model-usage.md).
 
 ## Runtime behavior
 
