@@ -49,8 +49,25 @@ python3 -m options_harness agent ask \
 `OPENAI_API_KEY` is accepted as a fallback. Local servers can use
 `http://localhost:PORT/v1` without a key. Keys are read from the environment and
 are not stored in sessions. The configured provider receives task context and
-tool results. Provider-specific APIs (including Responses and native Anthropic
-Messages) need separate adapters.
+tool results. Native Anthropic, Ollama, Claude Code and Codex CLI adapters are
+also available; see [provider setup](docs/providers.md).
+
+## Local workspace and operations
+
+```sh
+python3 -m options_harness agent workspace --provider codex-cli --worker
+python3 -m options_harness agent doctor --provider codex-cli
+python3 -m options_harness agent backup data/agent-backup.sqlite
+python3 -m options_harness agent recover
+```
+
+The workspace opens a local browser interface for sessions, queued tasks, runs,
+evidence, traces, memory and risk alerts. Omit `--provider` to use the offline demo.
+See [workspace and operations](docs/workspace.md) for API access, recovery and
+the local single-user core acceptance scope.
+
+For combined snapshots, cash postings, trade/order/RFQ links and finite
+authenticated refresh, see [account operations](docs/account-operations.md).
 
 ### Continue a session
 
@@ -76,6 +93,7 @@ Use `--db` to choose another database.
 | `protocol_capabilities` / `discover_accounts` | Inspect adapter support and discover wallet account IDs |
 | `portfolio_list` / `portfolio_summary` | Read imported account snapshots and grouped exposure |
 | `reconciliation_report` | Inspect saved activity evidence, coverage gaps, and snapshot residuals |
+| `order_evidence_report` | Inspect saved book, trigger, algo and terminal-order lifecycle evidence |
 | `risk_check` / `risk_alerts` | Evaluate operator-owned limits and inspect recorded risk alerts |
 | `order_impact` | Inspect hypothetical order quantity scenarios alongside known pending orders |
 | `portfolio_stress` | Model holdings changes under explicit price, IV, and time shocks |
@@ -195,6 +213,10 @@ settlement history. The report distinguishes confirmed quantity changes from
 uncertain evidence and partial cash reconciliation.
 See [activity reconciliation](docs/reconciliation.md) for usage and limits.
 
+The browser's **Approve order evidence** action fetches book, trigger, algo and
+terminal-history records for a saved snapshot pair. It preserves partial fills,
+cancel reasons and timing uncertainty. See [order lifecycle evidence](docs/order-lifecycle.md).
+
 ## Account risk monitoring
 
 Configure a policy for a saved portfolio snapshot, then evaluate it:
@@ -252,10 +274,34 @@ python3 -m options_harness agent evidence --session SESSION_ID read ARTIFACT_ID
 
 See [evidence discovery and pagination](docs/evidence.md).
 
+When context fills, large tool results are compacted to retrievable artifact
+references before older turns are removed. Stored history remains unchanged.
+See [evidence-aware context compaction](docs/context-compaction.md).
+
+Optional tokenizer sizing uses the `tokens` extra and
+`--max-context-tokens`, `--context-encoding`, and `--response-token-reserve`
+on `agent ask` or `agent task add`. Counts include tool schemas and are estimates
+of provider context usage.
+
 Model runs record provider token usage. Use `agent ask ... --max-total-tokens 20000`
 or `agent task add ... --max-total-tokens 20000` to stop further work once the
 reported per-run budget is reached. Missing usage is explicit; a single response
 can exceed the budget. See [model usage and budget semantics](docs/model-usage.md).
+
+### Model connections and live evaluations
+
+Choose OpenAI-compatible, native Anthropic, native Ollama, or local Claude
+Code/Codex CLI bridges with `--provider`. Local CLI bridges can use their existing
+subscription login; desktop applications themselves are not API endpoints.
+
+```sh
+python3 -m options_harness agent ask "Inspect saved evidence" --provider codex-cli --session SESSION_ID
+python3 -m options_harness agent eval-live --provider codex-cli --db data/live-evals.sqlite
+```
+
+The real-model suite covers numeric grounding, evidence retrieval, missing inputs,
+failed tools, permissions and recovery after context compaction. See
+[provider setup](docs/providers.md) and [live evaluation results](docs/live-evaluations.md).
 
 ## Runtime behavior
 

@@ -60,7 +60,8 @@ Configure these environment variables through your local credential setup:
 | `DERIVE_SESSION_KEY` | Private key of the registered delegated session key |
 
 Keys are not CLI arguments, task parameters, notes, or model inputs. The client
-allows `private/get_subaccount` and seven explicit history endpoints, uses a fixed mainnet HTTPS endpoint, refuses
+allows `private/get_subaccount`, seven activity-history endpoints and four
+order-evidence endpoints, uses a fixed mainnet HTTPS endpoint, refuses
 redirects, bounds responses, and sanitizes errors. It signs only login timestamps,
 not EIP-712 actions. This application read boundary does not reduce the permissions
 of a broader key registered at the venue.

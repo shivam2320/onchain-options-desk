@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Options Harness Workspace</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header><div><h1>Options Harness</h1><p>Local operations workspace</p></div>
+    <button id="refresh">Refresh</button></header>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section aria-label="Operational status"><div id="health"></div></section>
+  <main>
+    <aside>
+      <h2>Sessions</h2><div id="sessions"></div><button id="more-sessions">Older sessions</button>
+      <form id="create-session"><label>New session<input id="title" maxlength="160" required></label>
+        <button>Create</button></form>
+    </aside>
+    <section class="work">
+      <h2 id="selected">Select a session</h2>
+      <nav aria-label="Session views">
+        <button data-view="tasks">Tasks</button><button data-view="turns">Runs</button>
+        <button data-view="artifacts">Evidence</button><button data-view="events">Trace</button>
+        <button data-view="memory">Memory</button><button data-view="alerts">Risk alerts</button>
+      </nav>
+      <label id="filter-label">Evidence tool filter<input id="filter" placeholder="e.g. portfolio_stress"></label>
+      <div id="items"></div><button id="more">Older records</button>
+      <form id="enqueue">
+        <h3>Queue a task</h3>
+        <label>Prompt<textarea id="prompt" maxlength="16000" rows="3" required></textarea></label>
+        <div class="inline">
+          <label>Backend<select id="backend"><option value="configured">Configured model</option>
+            <option value="demo">Offline demo</option></select></label>
+          <label>Mode<select id="mode"><option value="read">Read</option><option value="paper">Paper</option></select></label>
+          <label>Runs<input id="cycles" type="number" min="1" max="100" value="1"></label>
+          <label>Interval (seconds)<input id="interval" type="number" min="60" max="86400" value="60"></label>
+        </div>
+        <button id="submit-task">Queue task</button>
+        <p class="muted">Tasks run through the worker. Cancellation takes effect at model/tool boundaries.</p>
+      </form>
+    </section>
+    <section class="detail"><h2>Inspector</h2><pre id="detail">Select a record to inspect it.</pre>
+      <button id="more-detail">Next content slice</button></section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

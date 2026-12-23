@@ -12,6 +12,7 @@ from ..order_risk import OrderRisk
 from ..stress import Stress, STRESS_SPEC
 from ..market_inputs import MarketInputs
 from ..market_stress import MarketStress, MARKET_STRESS_SPEC
+from ..order_evidence import OrderEvidence
 
 
 DECIMAL = {"type": "string", "minLength": 1, "maxLength": 64,
@@ -26,6 +27,12 @@ def build_registry(skills, market=None, protocols=None):
 
     def add(name, description, parameters, handler, permission="read"):
         registry.register(Tool(name, description, parameters, permission, handler))
+
+    add("order_evidence_report", "Read saved book, trigger, algo and terminal-order evidence. "
+        "Check coverage, timing and overlaps. Reported filled amounts are not proof of settled trades; "
+        "current order observations are not an atomic snapshot or complete RFQ coverage.",
+        object_schema({"artifact_id": {"type": "string", "minLength": 1, "maxLength": 64}}, ["artifact_id"]),
+        lambda a, c: OrderEvidence(c["sessions"]).read(c["session_id"], a["artifact_id"]))
 
     add("market_stress", "Run stress using saved market evidence linked to its account snapshot. Requires "
         "explicit model, currency and multiplier per holding, option rates, collateral assumptions and scenarios. "

@@ -4,6 +4,17 @@ history.replaceState(null, "", "/");
 const connectButton = document.getElementById("connect");
 const syncButton = document.getElementById("sync");
 const reconcileButton = document.getElementById("reconcile");
+const ordersButton = document.getElementById("orders");
+const refreshButton = document.getElementById("refresh");
+const stopButton = document.getElementById("stop-refresh");
+let refreshTimer = null;
+let refreshRemaining = 0;
+function stopRefresh() {
+  if (refreshTimer !== null) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  refreshRemaining = 0;
+  stopButton.disabled = true;
+}
 const accountSelect = document.getElementById("account");
 const statusText = document.getElementById("status");
 const resultText = document.getElementById("result");
@@ -33,6 +44,7 @@ const errors = {
 };
 
 function reset() {
+  stopRefresh();
   generation++;
   wallet = null;
   walletText.textContent = "";
@@ -40,6 +52,8 @@ function reset() {
   accountSelect.disabled = true;
   syncButton.disabled = true;
   reconcileButton.disabled = true;
+    ordersButton.disabled = true;
+    refreshButton.disabled = true;
   snapshotArtifact = null;
   canReconcile = false;
   resultText.textContent = "";
@@ -63,9 +77,10 @@ async function api(path, body) {
 async function run(action) {
   if (busy) return;
   busy = true;
-  connectButton.disabled = syncButton.disabled = reconcileButton.disabled = accountSelect.disabled = true;
+  connectButton.disabled = syncButton.disabled = reconcileButton.disabled = ordersButton.disabled = refreshButton.disabled = accountSelect.disabled = true;
   try { await action(); }
   catch (error) {
+    stopRefresh();
     // Wallet errors can contain request data; do not display the provider's raw error.
     const walletErrors = {
       4001: "You declined the wallet request. Click again when ready.",
@@ -82,6 +97,8 @@ async function run(action) {
     accountSelect.disabled = !wallet || !accountSelect.options.length;
     syncButton.disabled = accountSelect.disabled;
     reconcileButton.disabled = accountSelect.disabled || !canReconcile;
+    ordersButton.disabled = reconcileButton.disabled;
+    refreshButton.disabled = accountSelect.disabled;
   }
 }
 connectButton.addEventListener("click", () => run(async () => {
@@ -105,10 +122,12 @@ connectButton.addEventListener("click", () => run(async () => {
     ? "Select a subaccount, then approve a login to sync."
     : "This wallet has no Derive subaccounts.";
 }));
-async function approveAndRead(activity) {
+async function approveAndRead(purpose) {
+  const operations = purpose === "operations";
+  const activity = purpose !== "snapshot" && !operations;
   const current = generation;
   const challenge = await api("/challenge", {
-    account: accountSelect.value, purpose: activity ? "activity" : "snapshot",
+    account: accountSelect.value, purpose,
     ...(activity ? {artifact_id: snapshotArtifact} : {}),
   });
   const addresses = await window.ethereum.request({method: "eth_accounts"});
@@ -126,13 +145,23 @@ async function approveAndRead(activity) {
   if (current !== generation) return;
   const active = await window.ethereum.request({method: "eth_accounts"});
   if (active[0]?.toLowerCase() !== challenge.wallet.toLowerCase()) { reset(); return; }
-  statusText.textContent = activity ? "Reading bounded activity history…" : "Reading your Derive account…";
-  const result = await api(activity ? "/reconcile" : "/sync", {id: challenge.id, signature});
+  statusText.textContent = purpose === "orders" ? "Reading order lifecycle evidence…"
+    : activity ? "Reading bounded activity history…" : "Reading your Derive account…";
+  const result = await api(operations ? "/refresh" : purpose === "orders" ? "/orders" : activity ? "/reconcile" : "/sync",
+    {id: challenge.id, signature});
   if (current !== generation) return;
   resultText.textContent = JSON.stringify(result, null, 2);
-  if (activity) {
+  if (operations) {
+    snapshotArtifact = result.snapshot.artifact_id;
+    canReconcile = Boolean(result.snapshot.previous_artifact);
     const gaps = Object.values(result.coverage).filter(source => !source.complete).length;
-    statusText.textContent = `Activity evidence saved. ${gaps} source(s) have coverage gaps; inspect the report before drawing conclusions.`;
+    statusText.textContent = `Account refresh saved. ${gaps} source(s) have coverage gaps; inspect accounting residuals and convention checks.`;
+    if (Object.values(result.coverage).some(source =>
+      ["LOGIN_EXPIRED", "VENUE_REJECTED", "VENUE_UNREACHABLE", "VENUE_HTTP_ERROR"].includes(source.reason))) stopRefresh();
+  } else if (activity) {
+    const gaps = Object.values(result.coverage).filter(source => !source.complete).length;
+    const label = purpose === "orders" ? "Order" : "Activity";
+    statusText.textContent = `${label} evidence saved. ${gaps} source(s) have coverage gaps; inspect the report before drawing conclusions.`;
   } else {
     snapshotArtifact = result.artifact_id;
     canReconcile = Boolean(result.previous_artifact);
@@ -141,12 +170,42 @@ async function approveAndRead(activity) {
       : "First snapshot saved. Sync this account again later to compare changes with activity.";
   }
 }
-syncButton.addEventListener("click", () => run(() => approveAndRead(false)));
-reconcileButton.addEventListener("click", () => run(() => approveAndRead(true)));
+syncButton.addEventListener("click", () => run(() => approveAndRead("snapshot")));
+reconcileButton.addEventListener("click", () => run(() => approveAndRead("activity")));
+ordersButton.addEventListener("click", () => run(() => approveAndRead("orders")));
+refreshButton.addEventListener("click", () => {
+  stopRefresh();
+  const cycles = Number(document.getElementById("cycles").value);
+  const interval = Number(document.getElementById("interval").value);
+  if (!Number.isInteger(cycles) || cycles < 1 || cycles > 100 ||
+      !Number.isInteger(interval) || interval < 60 || interval > 86400) {
+    statusText.textContent = "Choose 1–100 cycles and an interval of 60–86400 seconds.";
+    return;
+  }
+  refreshRemaining = cycles;
+  stopButton.disabled = false;
+  const current = generation;
+  async function cycle() {
+    if (current !== generation || !refreshRemaining) return;
+    if (busy) { stopRefresh(); return; }
+    await run(() => approveAndRead("operations"));
+    if (current !== generation || !refreshRemaining) return;
+    refreshRemaining--;
+    if (refreshRemaining) refreshTimer = setTimeout(cycle, interval * 1000);
+    else stopRefresh();
+  }
+  return cycle();
+});
+stopButton.addEventListener("click", () => {
+  stopRefresh();
+  statusText.textContent = "Scheduled refresh stopped. An already-approved read may finish.";
+});
 accountSelect.addEventListener("change", () => {
+  stopRefresh();
   canReconcile = false;
   snapshotArtifact = null;
   reconcileButton.disabled = true;
+  ordersButton.disabled = true;
 });
 window.ethereum?.on?.("accountsChanged", () => {
   if (!wallet) return;

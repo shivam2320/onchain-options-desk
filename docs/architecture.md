@@ -7,7 +7,7 @@ environment; no single strategy defines the harness.
 ## Component boundaries
 
 ```text
-CLI / future workspace
+CLI / local workspace and API
     ├── foreground task ─────────────────────────────┐
     └── durable queue → worker → bounded agent run ──┤
                                                     ↓
@@ -34,17 +34,18 @@ Workers use the same runtime rather than maintaining a second agent loop.
 | Session persistence | Implemented foundation | Complete tool rounds survive restart and remain inspectable |
 | Durable memory | Implemented foundation | Session-scoped notes with provenance, revisions, expiration, and explicit retrieval |
 | Background work | Implemented foundation | Persistent queue, bounded recurring runs, cancellation, and crash recovery |
-| Context management | Partial | Pruning, memory retrieval, evidence rediscovery and reported token accounting/budgets exist; evidence-aware compaction and tokenizer-aware context sizing remain |
-| Provider integration | Partial | Chat Completions adapter exists; real-model behavioral evaluations and other provider adapters remain |
+| Context management | Implemented core | Evidence compaction, pruning, retrieval, optional tokenizer-based context sizing and token budgets; semantic summaries and provider-exact sizing are optional extensions |
+| Provider integration | Implemented foundation | Chat Completions, native Anthropic/Ollama and local Claude Code/Codex bridges; provider-specific live coverage remains ongoing |
 | Domain tools | Partial | Pricing, payoff, and public Derive reads exist; volatility surfaces and portfolio-wide analytics remain |
 | Protocol capabilities | Partial | Versioned read interface, public Derive tools, and operator authenticated sync exist; execution and margin admission remain |
-| Portfolio state | Partial | Authenticated snapshots, history evidence and conservative residual comparisons exist; complete cash and order lifecycle reconciliation remain |
+| Portfolio state | Partial | Cash postings, trade/order/RFQ links, operation statuses and dependencies implemented; full cash coverage, algo child IDs and settlement timing remain unverified |
 | Account risk monitoring | Partial | Policies, monitoring, pending-order scenarios and explicit-assumption price/IV/time stress exist; verified venue metadata/Greek normalization and complete order coverage remain |
 | Execution coordinator | Planned | Route single orders and atomic packages, persist intent IDs, reconcile ambiguous outcomes |
 | Signing and margin | Planned | Scoped signer boundary and venue-aware admission independent of agent reasoning |
 | Settlement/accounting | Planned | Distinguish fills, chain settlement, option expiry, and final cash flows |
-| Workspace/API | Planned | Inspect tasks, evidence, portfolios, and action status from one interface |
-| Evaluation | Ongoing | Deterministic invariants plus real-model tool selection, numeric grounding, and task-completion tests |
+| Workspace/API | Implemented local core | Session browsing, queue controls, bounded evidence and run inspection, traces, memory and risk alerts |
+| Operational diagnostics | Implemented local core | Integrity/readiness checks, usage overview, verified SQLite backups and explicit abandoned-work recovery |
+| Evaluation | Implemented foundation / ongoing | Deterministic invariants and persisted real-model suite for tool selection, grounding, failure handling, permissions and compacted evidence recovery |
 
 Implementation and validation proceed together. A real-model check is evidence
 about an integration, not a substitute for implementing the remaining layers.
@@ -100,10 +101,12 @@ search/catalog by default and explicitly marked when retrieved by key.
 
 ## Next implementation slice
 
-Exact-instrument market evidence now feeds stress preparation with freshness,
-account-time alignment and explicit model-convention checks. Extend conservative
-account monitoring with verified venue valuation/Greek conventions
-and complete order/conditional-order coverage. Cash-accounting and order-lifecycle
-reconciliation also remain prerequisites for execution admission. The user verified
-live snapshot and empty-interval history retrieval; activity-bearing paths currently
-have synthetic-fixture coverage.
+Combined account refresh captures snapshots, history, orders and account RFQs/
+quotes and builds linked decimal cash and lifecycle reports. Browser scheduling
+requests wallet approval each cycle; the CLI supports finite unattended refresh
+with existing local credentials. See [account operations](account-operations.md).
+
+Outstanding verification includes full cash-source coverage, Greek units,
+algorithm child identity and option settlement execution timestamps. The full
+refresh was live-verified on 2026-12-22 with unchanged USDC and empty activity/
+order/package lists. Activity-bearing paths have fixture coverage.

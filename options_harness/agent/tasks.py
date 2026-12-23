@@ -5,7 +5,7 @@ import uuid
 from datetime import timedelta
 
 from ..models import timestamp
-from .provider import OpenAICompatible
+from .providers import configured_model, PROVIDERS, DEFAULT_URLS
 from .runtime import Agent, Limits
 from .sessions import RunBusy, now
 
@@ -38,12 +38,12 @@ class Tasks:
         if not isinstance(provider, dict) or set(provider) - {"provider", "model", "base_url"}:
             raise ValueError("Task provider accepts only provider, model, and base_url (no credentials)")
         provider = dict(provider)
-        if provider.get("provider") == "openai-compatible":
+        if provider.get("provider") in PROVIDERS:
             model = provider.get("model")
-            base = provider.get("base_url", "https://api.openai.com/v1")
+            base = provider.get("base_url", DEFAULT_URLS[provider["provider"]])
             if not isinstance(model, str) or not isinstance(base, str):
                 raise ValueError("Task model and base_url must be strings")
-            OpenAICompatible(model, base)  # Validate configuration without requiring a key or making a request.
+            configured_model(provider["provider"], model, base, from_env=False)
             provider["base_url"] = base
         elif provider != {"provider": "demo"}:
             raise ValueError("Unknown task provider configuration")
@@ -208,7 +208,7 @@ def task_model(definition):
     if config["provider"] == "demo":
         from .demo import DemoModel
         return DemoModel()
-    return OpenAICompatible.from_env(config["model"], config["base_url"])
+    return configured_model(config["provider"], config["model"], config["base_url"])
 
 
 class Worker:
@@ -217,9 +217,11 @@ class Worker:
         self.model_factory = model_factory
         self.queue = Tasks(sessions, clock)
 
-    def once(self):
+    def once(self, cancelled=None):
         try:
             with self.sessions.lock():
+                if cancelled and cancelled():
+                    return {"status": "cancelled"}
                 recovered = self.queue.recover()
                 claim = self.queue.claim()
                 if claim is None:
@@ -234,7 +236,8 @@ class Worker:
                         result = Agent(model, self.registry, self.sessions, self.skills,
                                        d["mode"], Limits(**d["limits"])).run(
                             d["prompt"], task["session_id"],
-                            cancelled=lambda: self.queue.get(task["id"])["cancel_requested"],
+                            cancelled=lambda: self.queue.get(task["id"])["cancel_requested"] or
+                            bool(cancelled and cancelled()),
                             task_context={"task_id": task["id"], "run_id": run_id},
                         )
                 except KeyboardInterrupt:

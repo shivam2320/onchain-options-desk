@@ -52,6 +52,9 @@ class DeriveAccount:
         "private/get_deposit_history", "private/get_withdrawal_history",
         "private/get_interest_history",
     }
+    order_methods = {"private/get_open_orders", "private/get_trigger_orders",
+                     "private/get_algo_orders", "private/get_order_history"}
+    package_methods = {"private/get_rfqs", "private/get_quotes"}
 
     def __init__(self, wallet, signer, opener=None, clock=time.time):
         if not isinstance(wallet, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", wallet):
@@ -72,21 +75,35 @@ class DeriveAccount:
         return ts, self.signer.sign_timestamp(ts)
 
     def read(self, method, params):
-        if method not in self.methods | self.history_methods:
+        if method not in self.methods | self.history_methods | self.order_methods | self.package_methods:
             raise AccountReadError("Endpoint is not an allowed authenticated read")
         if (not isinstance(params, dict) or type(params.get("subaccount_id")) is not int
                 or not 0 <= params["subaccount_id"] < (2**64 if method in self.methods else 2**63)):
             raise AccountReadError("Expected one uint64 subaccount_id")
         allowed = {"subaccount_id"}
-        if method in self.history_methods and method != "private/get_option_settlement_history":
-            start, end = ("from_timestamp", "to_timestamp") if method == "private/get_trade_history" else (
+        if method in self.package_methods:
+            allowed.update(("page", "page_size"))
+            if (type(params.get("page")) is not int or not 1 <= params["page"] <= 2
+                    or type(params.get("page_size")) is not int or params["page_size"] != 100):
+                raise AccountReadError("Package pages are bounded to two pages of 100")
+            if params.get("status") == "open":
+                allowed.add("status")
+            else:
+                allowed.update(("from_timestamp", "to_timestamp"))
+                start, end = params.get("from_timestamp"), params.get("to_timestamp")
+                if (type(start) is not int or type(end) is not int or
+                        not 0 <= start <= end < 2**63 or end - start > 31 * 86400000):
+                    raise AccountReadError("Package history requires a bounded window")
+        if method in (self.history_methods | {"private/get_order_history"}) and method != "private/get_option_settlement_history":
+            start, end = ("from_timestamp", "to_timestamp") if method in (
+                "private/get_trade_history", "private/get_order_history") else (
                 "start_timestamp", "end_timestamp")
             allowed.update((start, end))
             if any(type(params.get(k)) is not int or not 0 <= params[k] < 2**63 for k in (start, end)):
                 raise AccountReadError("History requires a bounded millisecond window")
             if not 0 <= params[end] - params[start] <= 31 * 86400 * 1000:
                 raise AccountReadError("History window must be at most 31 days")
-            if method in ("private/get_trade_history", "private/get_funding_history"):
+            if method in ("private/get_trade_history", "private/get_funding_history", "private/get_order_history"):
                 allowed.update(("page", "page_size"))
                 if (type(params.get("page")) is not int or not 1 <= params["page"] <= 2
                         or params.get("page_size") != 100 or type(params["page_size"]) is not int):
@@ -116,7 +133,8 @@ class DeriveAccount:
                 detail = "venue-code:%d" % code if type(code) is int and abs(code) < 1000000 else None
                 raise AccountReadError("Derive rejected the read; check key registration, expiry, scope and account access",
                                        "VENUE_REJECTED", detail)
-            if not isinstance(payload.get("result"), dict):
+            expected = list if method == "private/get_algo_orders" else dict
+            if not isinstance(payload.get("result"), expected):
                 raise AccountReadError("Missing Derive account result", "VENUE_RESPONSE_INVALID")
             return payload["result"]
         except HTTPError as error:
@@ -189,6 +207,37 @@ class WalletHistoryAccount(WalletProofAccount):
         return self._timestamp, self._signature
 
 
+class WalletOrderAccount(WalletHistoryAccount):
+    """One order-evidence operation: three current reads and at most two history pages."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._remaining = 5
+
+    def read(self, method, params):
+        if method not in self.order_methods:
+            raise AccountReadError("This proof is limited to order evidence")
+        return DeriveAccount.read(self, method, params)
+
+
+class WalletOperationsAccount(WalletHistoryAccount):
+    """One account refresh: snapshot, history, orders and RFQ reads within 60 seconds."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._remaining = 23
+        self._account = None
+
+    def read(self, method, params):
+        account = params.get("subaccount_id") if isinstance(params, dict) else None
+        if self._account is not None and account != self._account:
+            raise AccountReadError("Refresh proof is bound to one account")
+        if type(account) is not int:
+            raise AccountReadError("Refresh requires a subaccount")
+        self._account = account
+        return DeriveAccount.read(self, method, params)
+
+
 def normalize_account(raw, account, wallet, started_at, received_at):
     """Whitelist response fields; order signatures and unknown fields never persist."""
     if type(raw["subaccount_id"]) is not int or raw["subaccount_id"] != account:
@@ -217,6 +266,9 @@ def normalize_account(raw, account, wallet, started_at, received_at):
             "asset": text(item, "asset_name"), "currency": text(item, "currency"),
             "quantity": decimal(item, "amount"),
             "venue_mark_value": decimal(item, "mark_value"),
+            "accounting": {k: decimal(item, k) for k in (
+                "pending_interest", "cumulative_interest", "total_fees", "realized_pnl",
+            ) if k in item},
         })
     positions = []
     for item in rows("positions"):
@@ -230,6 +282,10 @@ def normalize_account(raw, account, wallet, started_at, received_at):
             "venue_greeks": {k: decimal(item, k) for k in ("delta", "gamma", "vega", "theta")},
             "unrealized_pnl": decimal(item, "unrealized_pnl"),
             "pending_funding": decimal(item, "pending_funding"),
+            "accounting": {k: decimal(item, k) for k in (
+                "average_price", "average_price_excl_fees", "realized_pnl", "realized_pnl_excl_fees",
+                "unrealized_pnl_excl_fees", "total_fees", "net_settlements", "cumulative_funding",
+            ) if k in item},
         })
     orders = []
     for item in rows("open_orders"):
@@ -244,12 +300,19 @@ def normalize_account(raw, account, wallet, started_at, received_at):
             "side": side, "remaining": str(quantity - filled),
             "limit_price": decimal(item, "limit_price"),
             "status": text(item, "order_status"), "type": text(item, "order_type"),
+            "amount": str(quantity), "filled_amount": str(filled),
         })
     for collection, key in ((balances, "asset"), (positions, "instrument"), (orders, "id")):
         if len({item[key] for item in collection}) != len(collection):
             raise ValueError("Duplicate account entries")
     if type(raw["is_under_liquidation"]) is not bool:
         raise ValueError("Invalid liquidation flag")
+    identifiers = {}
+    for key in ("manager_id", "risk_universe_id"):
+        if key in raw:
+            if type(raw[key]) is not int or not 0 <= raw[key] < 2**32:
+                raise ValueError("Invalid venue identifier")
+            identifiers[key] = raw[key]
     return {
         "schema_version": 2, "protocol": "derive", "account": str(account), "wallet": wallet,
         # Local request start is a conservative age bound, not a venue feed timestamp.
@@ -257,6 +320,7 @@ def normalize_account(raw, account, wallet, started_at, received_at):
         "timestamp_basis": "local-request-window; underlying feed timestamps unavailable",
         "balances": balances, "positions": positions, "open_orders": orders,
         "venue": {
+            **identifiers,
             "margin_type": text(raw, "margin_type"), "is_under_liquidation": raw["is_under_liquidation"],
             **{k: decimal(raw, k) for k in (
                 "subaccount_value", "positions_value", "collaterals_value",

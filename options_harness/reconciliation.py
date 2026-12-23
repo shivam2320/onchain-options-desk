@@ -65,12 +65,19 @@ def normalize_event(kind, row, account):
     if kind == "trade":
         direction = row["direction"]
         amount = number(row["trade_amount"])
-        if direction not in ("buy", "sell") or amount < ZERO or type(row["is_transfer"]) is not bool:
+        if (direction not in ("buy", "sell") or amount <= ZERO or number(row["trade_price"]) < ZERO
+                or type(row["is_transfer"]) is not bool):
             raise ValueError("Invalid trade")
         event.update(id=text("trade_id"), instrument=text("instrument_name"), order_id=text("order_id"),
                      position_delta=str(amount if direction == "buy" else -amount),
                      price=decimal("trade_price"), fee=decimal("trade_fee"),
                      is_transfer=row["is_transfer"], realized_pnl=decimal("realized_pnl"))
+        for key in ("quote_id", "rfq_id", "block_trade_id", "op_uuid"):
+            if row.get(key) is not None:
+                event[key] = text(key)
+        for key in ("extra_fee", "expected_rebate", "realized_pnl_excl_fees"):
+            if row.get(key) is not None:
+                event[key] = decimal(key)
     elif kind == "settlement":
         instrument = text("instrument_name")
         event.update(id=instrument + ":" + str(at), instrument=instrument,
@@ -94,7 +101,9 @@ def normalize_event(kind, row, account):
         if kind == "transfer":
             delta = -amount if outgoing else amount  # incoming amount is already net
         event.update(id=text("operation_id"), asset=text("asset"), cash_delta=str(delta),
-                     amount=str(amount), fee=str(fee))
+                     amount=str(amount), fee=str(fee), op_uuid=text("operation_id"))
+        if kind == "transfer":
+            event["is_outgoing"] = outgoing
     return event
 
 

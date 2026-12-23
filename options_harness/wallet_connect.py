@@ -10,19 +10,23 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 from .agent.sessions import Sessions, RunBusy
-from .derive_account import WalletProofAccount, WalletHistoryAccount, AccountReadError
+from .derive_account import WalletProofAccount, WalletHistoryAccount, WalletOrderAccount, WalletOperationsAccount, AccountReadError
 from .portfolio import Portfolios
 from .protocols import DeriveProtocol
 from .reconciliation import Reconciliation
+from .order_evidence import OrderEvidence
 
 
 class WalletConnection:
     def __init__(self, db, session_id, market=None, account_factory=WalletProofAccount, clock=time.time,
-                 history_factory=WalletHistoryAccount):
+                  history_factory=WalletHistoryAccount, order_factory=WalletOrderAccount,
+                  operations_factory=WalletOperationsAccount):
         self.db, self.session_id = db, session_id
         self.market = market or DeriveProtocol()
         self.account_factory, self.clock = account_factory, clock
         self.history_factory = history_factory
+        self.order_factory = order_factory
+        self.operations_factory = operations_factory
         self.wallet, self.accounts, self.challenge = None, set(), None
 
     def dispatch(self, path, body):
@@ -50,10 +54,10 @@ class WalletConnection:
             if self.wallet is None or account not in self.accounts:
                 raise ValueError("Connect your wallet and select its subaccount")
             purpose = body.get("purpose", "snapshot")
-            if purpose not in ("snapshot", "activity"):
+            if purpose not in ("snapshot", "activity", "orders", "operations"):
                 raise ValueError("Unsupported login purpose")
             artifact_id = None
-            if purpose == "activity":
+            if purpose in ("activity", "orders"):
                 sessions = Sessions(self.db)
                 try:
                     artifact_id = body.get("artifact_id")
@@ -70,19 +74,26 @@ class WalletConnection:
                               "timestamp": str(int(self.clock() * 1000)),
                               "id": secrets.token_urlsafe(24), "purpose": purpose, "artifact_id": artifact_id}
             return dict(self.challenge)
-        if path in ("/sync", "/reconcile"):
+        if path in ("/sync", "/reconcile", "/orders", "/refresh"):
             challenge, self.challenge = self.challenge, None
             if challenge is None or body.get("id") != challenge["id"]:
                 raise AccountReadError("Request a new wallet login", "LOGIN_REQUIRED")
             if not 0 <= self.clock() * 1000 - int(challenge["timestamp"]) <= 60_000:
                 raise AccountReadError("Login expired; approve a new wallet login", "LOGIN_EXPIRED")
             activity = path == "/reconcile"
-            if challenge["purpose"] != ("activity" if activity else "snapshot"):
+            orders = path == "/orders"
+            operations = path == "/refresh"
+            if challenge["purpose"] != ("operations" if operations else "orders" if orders else "activity" if activity else "snapshot"):
                 raise AccountReadError("Request a new login for this operation", "LOGIN_REQUIRED")
-            factory = self.history_factory if activity else self.account_factory
+            factory = self.operations_factory if operations else self.order_factory if orders else self.history_factory if activity else self.account_factory
             client = factory(challenge["wallet"], challenge["timestamp"], body.get("signature"))
             sessions = Sessions(self.db)
             try:
+                if operations:
+                    from .account_operations import AccountOperations
+                    return AccountOperations(sessions).refresh(self.session_id, challenge["account"], client)
+                if orders:
+                    return OrderEvidence(sessions).run(self.session_id, challenge["artifact_id"], client)
                 if activity:
                     return Reconciliation(sessions).run(self.session_id, challenge["artifact_id"], client)
                 return Portfolios(sessions).sync(
@@ -160,7 +171,7 @@ class WalletHandler(BaseHTTPRequestHandler):
         except Exception:
             # Remote errors, wallet proofs, and request bodies never reach logs or responses.
             return self.reply(400, {"code": "REQUEST_FAILED",
-                                   "stage": self.path if self.path in ("/accounts", "/challenge", "/sync", "/reconcile") else "unknown"})
+                                   "stage": self.path if self.path in ("/accounts", "/challenge", "/sync", "/reconcile", "/orders", "/refresh") else "unknown"})
         self.reply(200, result)
 
 

@@ -11,6 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 derive = ["eth-account>=0.13,<0.14"]
+tokens = ["tiktoken>=0.7,<1"]
 
 [project.scripts]
 options-harness = "options_harness.cli:main"
@@ -19,5 +20,5 @@ options-harness = "options_harness.cli:main"
 include = ["options_harness*"]
 
 [tool.setuptools.package-data]
-"options_harness" = ["wallet_ui/*"]
+"options_harness" = ["wallet_ui/*", "workspace_ui/*"]
 "options_harness.agent" = ["skills/*/SKILL.md"]

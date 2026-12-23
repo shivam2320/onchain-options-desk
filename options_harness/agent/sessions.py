@@ -45,6 +45,9 @@ class Sessions:
             );
             CREATE INDEX IF NOT EXISTS artifacts_session ON artifacts(session_id);
             CREATE INDEX IF NOT EXISTS artifacts_session_tool ON artifacts(session_id,tool);
+            CREATE INDEX IF NOT EXISTS events_session ON agent_events(session_id,id);
+            CREATE INDEX IF NOT EXISTS events_kind ON agent_events(kind,id);
+            CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id);
             CREATE TABLE IF NOT EXISTS memory_revisions (
                 id INTEGER PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id),
                 key TEXT NOT NULL, revision INTEGER NOT NULL, kind TEXT NOT NULL,

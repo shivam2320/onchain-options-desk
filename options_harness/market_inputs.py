@@ -15,6 +15,10 @@ def normalize_definition(raw, name, kind):
     if type(raw["is_active"]) is not bool:
         raise ValueError("Invalid active flag")
     result = {"instrument": name, "kind": kind, "active": raw["is_active"]}
+    if "risk_universe_id" in raw:
+        if type(raw["risk_universe_id"]) is not int or not 0 <= raw["risk_universe_id"] < 2**32:
+            raise ValueError("Invalid instrument risk universe")
+        result["risk_universe_id"] = raw["risk_universe_id"]
     for key in ("base_currency", "quote_currency"):
         if not isinstance(raw[key], str) or not 1 <= len(raw[key]) <= 100:
             raise ValueError("Invalid currency")

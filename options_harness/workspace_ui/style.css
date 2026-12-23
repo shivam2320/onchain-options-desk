@@ -1,0 +1,17 @@
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10151e;color:#e6ecf5}
+*{box-sizing:border-box}body{margin:0;padding:24px}header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:26px;margin:0}h2{font-size:18px}p{color:#aab7ca}button,input,textarea,select{font:inherit}
+button{background:#244468;border:1px solid #49617f;border-radius:6px;padding:8px 12px;color:#edf5ff;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}input,textarea,select{width:100%;padding:8px;margin:6px 0;background:#111c2b;color:inherit;border:1px solid #41516a;border-radius:5px}
+label{display:block;font-size:13px;color:#becbe0}form{border-top:1px solid #344155;margin-top:22px;padding-top:16px}
+main{display:grid;grid-template-columns:220px minmax(300px,1fr) minmax(300px,1fr);gap:18px;margin-top:20px}
+aside,.work,.detail{background:#182231;border:1px solid #2b3c52;border-radius:10px;padding:16px;min-width:0}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}nav button.active{background:#29748a}
+.record{padding:10px 0;border-bottom:1px solid #344155;overflow-wrap:anywhere}.record button{margin:4px 6px 0 0}
+#sessions button{display:block;text-align:left;width:100%;margin:8px 0;overflow-wrap:anywhere}
+#health{display:flex;gap:12px;flex-wrap:wrap}.metric{padding:12px 18px;background:#1c2c40;border-radius:8px}
+.metric strong{display:block;font-size:20px}.metric span{font-size:12px;color:#bccadd}
+#notice{min-height:24px;color:#8cd6df}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:65vh;overflow:auto}
+.inline{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.muted{font-size:12px}
+[hidden]{display:none!important}@media(max-width:1100px){main{grid-template-columns:200px 1fr}.detail{grid-column:1/-1}}
+@media(max-width:650px){body{padding:12px}main{display:block}aside,.work,.detail{margin:12px 0}.inline{grid-template-columns:1fr}}

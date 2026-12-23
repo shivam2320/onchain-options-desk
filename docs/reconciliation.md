@@ -74,6 +74,10 @@ The snapshot-only login still permits just one account read.
 - A removed order shows related trade IDs but remains `removed_reason_unverified`.
   Cancellation, expiry, replacement and fill reasons need order lifecycle history.
 
+The separate [order-evidence capture](order-lifecycle.md) now adds book,
+trigger/algo and terminal-history observations for a snapshot pair. It does not
+retroactively change activity reports or claim onchain settlement.
+
 Reports never advertise full reconciliation. `numerically_consistent` only means
 the confirmed quantity change equals the observed one under these rules.
 
